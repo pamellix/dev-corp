@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Как запустить заявки на ремонт</title>
+  <style>
+    :root { color-scheme: light; }
+    body {
+      margin: 0;
+      font-family: "Segoe UI", "Liberation Sans", sans-serif;
+      line-height: 1.55;
+      color: #1c2430;
+      background: #f4f6f8;
+    }
+    main {
+      max-width: 42rem;
+      margin: 0 auto;
+      padding: 2rem 1.25rem 3rem;
+    }
+    h1 { font-size: 1.7rem; line-height: 1.25; margin-bottom: 0.4rem; }
+    h2 { font-size: 1.15rem; margin-top: 1.8rem; }
+    p, li { font-size: 1.02rem; }
+    .lead { font-size: 1.08rem; }
+    code, .path {
+      font-family: "Consolas", "Liberation Mono", monospace;
+      font-size: 0.92rem;
+      background: #e7edf3;
+      padding: 0.1rem 0.35rem;
+      border-radius: 4px;
+    }
+    pre {
+      background: #1c2430;
+      color: #f4f6f8;
+      padding: 0.9rem 1rem;
+      border-radius: 8px;
+      overflow-x: auto;
+    }
+    pre code { background: transparent; color: inherit; padding: 0; }
+    table { border-collapse: collapse; width: 100%; margin: 0.6rem 0 1rem; }
+    th, td { text-align: left; padding: 0.45rem 0.55rem; border-bottom: 1px solid #d5dde6; }
+    th { background: #e7edf3; }
+    .note {
+      background: #fff;
+      border-left: 4px solid #2f6fad;
+      padding: 0.7rem 0.9rem;
+      margin: 1rem 0;
+    }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Как запустить заявки на ремонт</h1>
+  <p class="lead">Это короткая инструкция. Код уже написан. Вам не нужно его менять. Сначала скопируйте папку к себе на компьютер, поставьте Java 21 и запустите одну команду.</p>
+
+  <h2>Что это за проект</h2>
+  <p>Сеть клиник ведёт заявки на ремонт оборудования. Регистратор подаёт заявку, руководитель её согласует, мастер меняет статус, администратор может отменить.</p>
+  <p>Работают три отдельные программы на Java. Сотрудник обращается только к первой, её называют дверью. Дверь передаёт запрос программе, которая хранит заявки. Та, когда заявку согласовали, зовёт третью программу — уведомления. База есть только у программы заявок.</p>
+  <p>Сайта с кнопками нет. Программы отвечают на сетевые запросы. Как устроен один такой запрос, написано в пособии. Эта страница только про запуск.</p>
+
+  <h2>Что поставить</h2>
+  <p>Нужна Java 21. Это язык и среда, в которой запускаются эти программы. Подойдёт сборка Temurin 21 или другая JDK 21. После установки в терминале должно быть видно 21:</p>
+  <pre><code>java -version</code></pre>
+  <p>Maven отдельно ставить не нужно. Maven — программа, которая собирает Java-проект. В папке уже лежит скрипт <code>mvnw</code>. Он сам скачает нужную версию Maven при первом запуске. Нужен интернет только на эту загрузку.</p>
+
+  <h2>Как скопировать папку</h2>
+  <p>Папка называется <code>clinic-repairs</code>. Она лежит в библиотеке этого проекта в Cursor, рядом с папкой <code>docs</code>. Библиотека проекта — это хранилище файлов, которое открывается у чата (его ещё называют Context).</p>
+  <ol>
+    <li>Откройте библиотеку проекта.</li>
+    <li>Найдите папку <code>clinic-repairs</code>.</li>
+    <li>Скопируйте её целиком на свой компьютер, например в домашнюю папку.</li>
+  </ol>
+  <p>Не копируйте папки <code>target</code>, <code>data</code> и <code>.run</code>, если они вдруг появятся. Это временные файлы сборки, базы и журналов. В библиотеке их нет.</p>
+  <div class="note">Пособие и эта страница остаются в библиотеке, в папке <code>docs</code>. Их не обязательно класть внутрь <code>clinic-repairs</code>.</div>
+
+  <h2>Как запустить и остановить</h2>
+  <p>Откройте терминал в скопированной папке. На Windows удобнее Git Bash или WSL: скрипт запуска написан для bash. Если система ругается, что файл нельзя выполнить, один раз отметьте скрипты как исполняемые:</p>
+  <pre><code>chmod +x mvnw run.sh stop.sh</code></pre>
+  <p>Запуск:</p>
+  <pre><code>./run.sh</code></pre>
+  <p>Команда собирает три программы и поднимает их. В конце должны быть три строки со словом <code>готов</code>. Дверь для сотрудников: <code>http://127.0.0.1:8080</code>. Этот адрес отвечает только на вашем компьютере.</p>
+  <p>Остановка:</p>
+  <pre><code>./stop.sh</code></pre>
+  <p>Заявки сохраняются в файл базы внутри папки <code>data</code>. После остановки и нового <code>./run.sh</code> они остаются.</p>
+  <p>Пока программы работают, журналы лежат в папке <code>.run</code>: <code>gateway.log</code>, <code>repair.log</code>, <code>notify.log</code>.</p>
+
+  <h2>Четыре учебных входа</h2>
+  <p>Пароли специально лежат в коде. Это класс, не настоящая клиника.</p>
+  <table>
+    <thead>
+      <tr><th>Кто</th><th>Имя</th><th>Пароль</th><th>Что может</th></tr>
+    </thead>
+    <tbody>
+      <tr><td>Регистратор</td><td>receptionist</td><td>desk123</td><td>Создать заявку</td></tr>
+      <tr><td>Руководитель</td><td>lead</td><td>lead123</td><td>Согласовать или отклонить</td></tr>
+      <tr><td>Мастер</td><td>technician</td><td>tech123</td><td>Взять в работу и закрыть</td></tr>
+      <tr><td>Администратор</td><td>admin</td><td>admin123</td><td>Отменить, не согласовывает</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Где пособие</h2>
+  <p>Подробный текст — один файл. В библиотеке проекта откройте <span class="path">docs/guide.md</span>.</p>
+  <p>Если файлы библиотеки смонтированы на этой же машине, полный путь такой:</p>
+  <p class="path">/cursor/stores/bc-455b6604-f743-44d6-90d8-86e44f72f410/docs/guide.md</p>
+  <p>Там написано, что делает каждая часть, как одна заявка проходит через три программы, какой файл открыть и что сказать преподавателю. Этой страницы для рассказа на защите мало: её задача — только довести проект до запуска.</p>
+</main>
+</body>
+</html>

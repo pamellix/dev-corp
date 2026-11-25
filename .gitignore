@@ -1,0 +1,6 @@
+target/
+data/
+.run/
+.idea/
+*.iml
+.mvn/wrapper/maven-wrapper.jar

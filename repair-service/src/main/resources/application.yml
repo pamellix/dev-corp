@@ -1,0 +1,51 @@
+server:
+  port: 8081
+
+spring:
+  application:
+    name: repair-service
+  datasource:
+    url: jdbc:h2:file:${CLINIC_DB:./data/repair};MODE=PostgreSQL;DB_CLOSE_DELAY=-1
+    driver-class-name: org.h2.Driver
+    username: sa
+    password:
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate:
+        type:
+          preferred_uuid_jdbc_type: VARCHAR
+  flyway:
+    enabled: true
+
+clinic:
+  service-token: repair-demo-token
+  notify-url: http://127.0.0.1:8082
+  notify-token: notify-demo-token
+  connect-timeout: 400ms
+  read-timeout: 800ms
+  retry-budget: 2500ms
+  retry-wait: 120ms
+  seed: true
+
+management:
+  server:
+    port: 9081
+    address: 127.0.0.1
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus
+
+logging:
+  pattern:
+    level: "%5p [request=%X{requestId:-} trace=%X{traceId:-} span=%X{spanId:-} parent=%X{parentSpanId:-}]"
+  level:
+    ru.clinic.repairs: INFO
+
+info:
+  app:
+    name: repair-service
+    version: 1.0.0

@@ -1,0 +1,39 @@
+server:
+  port: 8080
+  servlet:
+    session:
+      timeout: 30m
+      cookie:
+        http-only: true
+        same-site: lax
+        secure: false
+
+spring:
+  application:
+    name: gateway
+
+clinic:
+  repair-url: http://127.0.0.1:8081
+  repair-token: repair-demo-token
+  connect-timeout: 500ms
+  read-timeout: 5s
+
+management:
+  server:
+    port: 9080
+    address: 127.0.0.1
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus
+
+logging:
+  pattern:
+    level: "%5p [request=%X{requestId:-} trace=%X{traceId:-} span=%X{spanId:-} parent=%X{parentSpanId:-}]"
+  level:
+    ru.clinic.repairs: INFO
+
+info:
+  app:
+    name: gateway
+    version: 1.0.0

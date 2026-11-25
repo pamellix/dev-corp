@@ -1,0 +1,31 @@
+server:
+  port: 8082
+
+spring:
+  application:
+    name: notify-service
+
+clinic:
+  service-token: notify-demo-token
+  # Первый вызов специально дольше таймаута клиента (800 мс).
+  first-delay: 1500ms
+
+management:
+  server:
+    port: 9082
+    address: 127.0.0.1
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus
+
+logging:
+  pattern:
+    level: "%5p [request=%X{requestId:-} trace=%X{traceId:-} span=%X{spanId:-} parent=%X{parentSpanId:-}]"
+  level:
+    ru.clinic.repairs: INFO
+
+info:
+  app:
+    name: notify-service
+    version: 1.0.0
