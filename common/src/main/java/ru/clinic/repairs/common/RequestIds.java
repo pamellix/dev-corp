@@ -12,16 +12,20 @@ public final class RequestIds {
 
     public static final String HEADER = "X-Request-ID";
 
-    private static final Pattern CANONICAL = Pattern.compile(
-            "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$");
+    private static final Pattern UUID_FORMAT = Pattern.compile(
+            "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}");
 
     private RequestIds() {
     }
 
     public static String normalize(List<String> rawValues) {
-        if (rawValues != null && rawValues.size() == 1 && rawValues.get(0) != null
-                && CANONICAL.matcher(rawValues.get(0)).matches()) {
-            return rawValues.get(0);
+        if (rawValues != null && rawValues.size() == 1) {
+            String candidate = rawValues.get(0);
+            if (candidate != null
+                    && candidate.length() == 36
+                    && UUID_FORMAT.matcher(candidate).matches()) {
+                return UUID.fromString(candidate).toString();
+            }
         }
         return UUID.randomUUID().toString();
     }

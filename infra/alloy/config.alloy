@@ -1,0 +1,39 @@
+local.file_match "clinic" {
+  path_targets = [{
+    __path__ = "/var/log/clinic/*.log",
+    job      = "clinic",
+  }]
+}
+
+loki.source.file "clinic" {
+  targets               = local.file_match.clinic.targets
+  forward_to            = [loki.process.clinic.receiver]
+  legacy_positions_file = "/tmp/clinic-positions.yml"
+}
+
+loki.process "clinic" {
+  forward_to = [loki.write.local.receiver]
+
+  stage.static_labels {
+    values = {
+      job = "clinic",
+    }
+  }
+
+  stage.regex {
+    source     = "filename"
+    expression = ".*/(?P<service>[^/]+)\\.log"
+  }
+
+  stage.labels {
+    values = {
+      service = "service",
+    }
+  }
+}
+
+loki.write "local" {
+  endpoint {
+    url = "http://loki:3100/loki/api/v1/push"
+  }
+}

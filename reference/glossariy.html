@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Словарь: заявки на ремонт</title>
+  <link rel="stylesheet" href="../assets/course.css">
+</head>
+<body>
+<div class="layout">
+  <nav class="toc" aria-label="Разделы словаря">
+    <p>Словарь</p>
+    <ol>
+      <li><a href="#sistema">Система</a></li>
+      <li><a href="#vhod">Вход и права</a></li>
+      <li><a href="#dannye">Данные</a></li>
+      <li><a href="#sboy">Сбой и журнал</a></li>
+      <li><a href="#kody">Коды ответов</a></li>
+      <li><a href="#sborka">Сборка</a></li>
+    </ol>
+    <p style="margin-top:1.2rem"><a href="../lessons/0001-karta-proekta.html">К уроку</a></p>
+  </nav>
+  <main>
+    <p class="kicker">Справочник · печатать можно</p>
+    <h1>Слова этого проекта</h1>
+    <p class="lead">Короткие определения. Как слово работает в клинике, рассказано в <a href="../lessons/0001-karta-proekta.html">карте проекта</a>. Здесь — чтобы найти термин и файл.</p>
+    <p class="muted">Пока слово не сказано своими словами, оно живёт только здесь, не в личном глоссарии курса.</p>
+
+    <h2 id="sistema">Система</h2>
+    <dl class="gloss">
+      <dt>Дверь (gateway)</dt>
+      <dd>Программа на порту 8080. Проверяет вход и CSRF, пересылает четыре адреса сервису заявок. Правил статуса и таблиц не имеет.
+        <div class="avoid">Не путать с базой и с Spring Cloud Gateway: здесь обычный контроллер.</div>
+      </dd>
+      <dt>Сервис заявок</dt>
+      <dd>Программа на порту 8081, единственный хозяин Postgres и правил перехода.
+        <div class="avoid">Не «бэкенд вообще»: дверь и письма тоже бэкенд.</div>
+      </dd>
+      <dt>Сервис писем</dt>
+      <dd>Программа на порту 8082. Принимает уведомление в память процесса. Базы нет, после перезапуска ключи пропадают.</dd>
+      <dt>common</dt>
+      <dd>Библиотека без своего порта: номер запроса, <code>traceparent</code>, общий вид JSON-ошибки.</dd>
+      <dt>Порт</dt>
+      <dd>Номер, по которому программа слушает на этом компьютере. 8080 дверь, 8081 заявки, 8082 письма. 9080–9082 — служебные счётчики, только <code>127.0.0.1</code>.</dd>
+      <dt>127.0.0.1</dt>
+      <dd>Адрес «только этот компьютер». Запрос из другой машины сюда не придёт.</dd>
+      <dt>HTTP-метод</dt>
+      <dd>Глагол запроса. GET читает, POST создаёт заявку или меняет статус. Один и тот же путь с разным глаголом — разные действия.</dd>
+      <dt>Контроллер</dt>
+      <dd>Класс, методы которого привязаны к путям. У заявок это <code>RepairController</code>, у двери — <code>RepairGatewayController</code> и <code>SessionController</code>.</dd>
+      <dt>Аннотация</dt>
+      <dd>Пометка над классом или методом, которую читает фреймворк. Сама код не исполняет. Примеры: <code>@RestController</code>, <code>@Transactional</code>, <code>@PreAuthorize</code>.</dd>
+      <dt>Фильтр</dt>
+      <dd>Код на каждом запросе до контроллера. Здесь: <code>RequestCorrelationFilter</code> и цепочка Spring Security (JWT).</dd>
+      <dt>application.yml</dt>
+      <dd>Настройки процесса: порт, URL соседа, OAuth, Postgres. Секреты клиентов — плейсхолдеры или <code>${CLINIC_*}</code>; локальные значения через <code>infra/dev-env.sh</code>, не коммит <code>.env</code>.</dd>
+      <dt>JSON</dt>
+      <dd>Текст запроса и ответа: поля в фигурных скобках. Тело создания заявки — филиал, оборудование, описание, место.</dd>
+    </dl>
+
+    <h2 id="vhod">Вход и права</h2>
+    <dl class="gloss">
+      <dt>Роль</dt>
+      <dd>Подпись к человеку: <code>RECEPTIONIST</code>, <code>LEAD</code>, <code>TECHNICIAN</code>, <code>ADMIN</code>. Дверь проверяет только факт входа. Шаг проверяет сервис заявок.
+        <div class="avoid">Роли приходят из Keycloak realm <code>clinic</code>, не из списка в коде двери.</div>
+      </dd>
+      <dt>Сессия</dt>
+      <dd>Spring Session Redis: cookie <code>SESSION</code>, access token в Redis, 30 минут.</dd>
+      <dt>Печенье (cookie)</dt>
+      <dd>Короткая пометка, которую браузер сам присылает. <code>SESSION</code> HttpOnly: id сессии, не JWT.</dd>
+      <dt>CSRF</dt>
+      <dd>Второй секрет рядом с печеньем. Чужой сайт может заставить браузер послать печенье, но не может прочитать этот секрет. Клиент берёт его из <code>GET /api/csrf</code>.</dd>
+      <dt>Bearer JWT</dt>
+      <dd>Подписанный пропуск Keycloak в <code>Authorization: Bearer</code>. К заявкам — user token (audience <code>repair-service</code>). К письмам — client credentials <code>clinic-notify</code>.</dd>
+      <dt>Keycloak</dt>
+      <dd>Бюро на <code>:8083</code>, realm <code>clinic</code>. Пароль сотрудника только на форме Keycloak.</dd>
+      <dt>Client credentials</dt>
+      <dd>Машинный grant для вызова notify без пароля человека; роль <code>NOTIFY_CALLER</code>.</dd>
+    </dl>
+
+    <h2 id="dannye">Данные</h2>
+    <dl class="gloss">
+      <dt>Статус</dt>
+      <dd>Состояние заявки: <code>SUBMITTED</code>, <code>APPROVED</code>, <code>REJECTED</code>, <code>IN_PROGRESS</code>, <code>DONE</code>, <code>CANCELLED</code>. Русские названия — в <code>RepairStatus</code>.</dd>
+      <dt>Ребро перехода</dt>
+      <dd>Разрешённый шаг «из статуса A в статус B» плюс роли и нужен ли комментарий. Карта — <code>RepairWorkflow</code>.</dd>
+      <dt>Конечный статус</dt>
+      <dd><code>REJECTED</code>, <code>DONE</code>, <code>CANCELLED</code>. Исходящих шагов нет, бронь оборудования снимается.</dd>
+      <dt>Сущность (entity)</dt>
+      <dd>Java-класс одной строки таблицы. Заявка — <code>RepairRequestEntity</code>, таблица <code>repair_request</code>.</dd>
+      <dt>Репозиторий</dt>
+      <dd>Интерфейс чтения и записи строк: <code>save</code>, <code>findById</code>. SQL для обычного случая пишет Spring.</dd>
+      <dt>Транзакция</dt>
+      <dd>Пачка записей «все или ничего». Создание заявки, история, бронь и ключ повтора — одна транзакция. Вызов письма в неё не входит.</dd>
+      <dt>Миграция</dt>
+      <dd>SQL-файл, который применяется один раз. <code>V1__create_repair.sql</code> создаёт таблицы, <code>V2__add_location.sql</code> добавляет пустую колонку. Уже применённый файл не правят.
+        <div class="avoid">Не «любой SQL при старте»: повторный запуск V1 ничего не пересоздаёт.</div>
+      </dd>
+      <dt>Flyway</dt>
+      <dd>Программа, которая применяет миграции и помнит, какие уже прошли. В проекте включается строкой <code>spring.flyway.enabled: true</code>.</dd>
+      <dt>ddl-auto: validate</dt>
+      <dd>При старте сверить классы с таблицами. Несовпадение останавливает программу, базу само не чинит.</dd>
+      <dt>H2 (архив)</dt>
+      <dd>Старый файл <code>data/repair.mv.db</code>. Runtime — Postgres; перенос вручную <code>import-h2-to-postgres.sh</code>.</dd>
+      <dt>UUID</dt>
+      <dd>Стандартный случайный идентификатор. Внутренний id заявки и <code>Idempotency-Key</code> создания — UUID. Человеческий номер — <code>REP-1100</code>.</dd>
+      <dt>Idempotency-Key</dt>
+      <dd>Ключ, который придумывает клиент, чтобы повтор того же создания не сделал вторую строку. Пара «сотрудник + ключ» уникальна. Другой текст при том же ключе — ошибка 422.</dd>
+      <dt>Отпечаток (fingerprint)</dt>
+      <dd>SHA-256 от филиала, оборудования, описания и места. Им сравнивают, тот ли текст приехал с повторным ключом. Класс <code>Fingerprint</code>.</dd>
+      <dt>Бронь оборудования</dt>
+      <dd>Строка в <code>open_equipment</code>: на филиал и аппарат одна незакрытая заявка. Снимается на конечном статусе.</dd>
+      <dt>Оптимистичная блокировка</dt>
+      <dd>Поле <code>version</code>. Двое сохраняют одну строку — второй получает 409, потому что номер версии уже другой. Строка на время чтения не запирается.
+        <div class="avoid">Не «запрет открыть заявку двоим».</div>
+      </dd>
+      <dt>notificationState</dt>
+      <dd><code>SENT</code>, если письмо приняли, <code>PENDING</code>, если нет. На статус согласования не влияет.</dd>
+      <dt>История</dt>
+      <dd>Таблица <code>repair_history</code>: из какого статуса, в какой, кто, комментарий, когда. Строки не переписывают, только добавляют.</dd>
+    </dl>
+
+    <h2 id="sboy">Сбой и журнал</h2>
+    <dl class="gloss">
+      <dt>Таймаут</dt>
+      <dd>Сколько ждать. Письмо: соединиться 400 мс, читать 800 мс. Дверь ждёт заявки 5 с и не повторяет.</dd>
+      <dt>Повтор (retry)</dt>
+      <dd>Ещё одна попытка. Только у вызова письма, всего две попытки, пауза 120 мс, общий бюджет 2,5 с. Повторяют обрыв и 429, 502, 503, 504. Не повторяют 500 и обычные ошибки клиента.</dd>
+      <dt>first-delay</dt>
+      <dd>1500 мс сна на первом заходе письма с новым ключом. Учебная медлительность: первый вызов не укладывается в 800 мс, второй проходит.</dd>
+      <dt>X-Request-ID</dt>
+      <dd>Один UUID на весь путь через три программы. Кривой заголовок заменяется своим. Тот же id попадает в JSON ошибки.</dd>
+      <dt>traceparent</dt>
+      <dd>Заголовок общего пути. <code>trace</code> один на все программы, <code>span</code> — номер куска на этом процессе, <code>parent</code> — номер куска, которым предыдущий сделал вызов. Копия уходит в Tempo фоном, запрос сборщик не ждёт.</dd>
+      <dt>MDC</dt>
+      <dd>Полка потока, куда фильтр кладёт номер запроса и трассу, чтобы строка журнала их напечатала. После запроса полка очищается.</dd>
+      <dt>Метрика</dt>
+      <dd>Счётчик без номера заявки. Смотреть на <code>127.0.0.1:9081/actuator/prometheus</code>. В коде: <code>clinic.repairs.opened</code>, <code>clinic.repairs.transitions</code>, <code>clinic.notify.calls</code>.</dd>
+      <dt>livez</dt>
+      <dd>«Процесс запущен». Базу не трогает.</dd>
+      <dt>readyz</dt>
+      <dd>«Можно пускать работу». У заявок это <code>SELECT 1</code>. У двери и писем — просто «ready», соседей не спрашивают.</dd>
+    </dl>
+
+    <h2 id="kody">Коды ответов</h2>
+    <table>
+      <thead>
+        <tr><th>Код</th><th>Когда</th><th>Кто говорит</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>201</td><td>Заявка создана. Повтор того же ключа тоже 201, заголовок <code>Idempotency-Replayed: true</code></td><td>Заявки, дверь пересылает</td></tr>
+        <tr><td>400</td><td>Нет ключа, ключ не UUID, нет комментария на шаге, где он нужен, пустые поля</td><td>Дверь или заявки, код <code>VALIDATION</code></td></tr>
+        <tr><td>401</td><td>«Нужно войти» или «Нужен Bearer JWT Keycloak»</td><td>Дверь — сессия; заявки/письма — JWT</td></tr>
+        <tr><td>403</td><td>Нет CSRF или роль не пускают к методу либо к шагу</td><td>Текст двери и текст заявок разные. По тексту видно, кто отказал</td></tr>
+        <tr><td>404</td><td>Заявки с таким id нет</td><td>Заявки, <code>NOT_FOUND</code></td></tr>
+        <tr><td>409</td><td>Аппарат занят, шаг запрещён, строку уже изменил другой</td><td><code>EQUIPMENT_BUSY</code>, <code>ILLEGAL_TRANSITION</code> или <code>CONFLICT</code></td></tr>
+        <tr><td>422</td><td>Тот же ключ повтора, другой текст заявки</td><td><code>IDEMPOTENCY_MISMATCH</code></td></tr>
+        <tr><td>502</td><td>Заявки не ответили двери за 5 секунд</td><td>Дверь. Статус мог уже сохраниться</td></tr>
+        <tr><td>503</td><td><code>/readyz</code> заявок не смог сделать <code>SELECT 1</code></td><td>Заявки</td></tr>
+      </tbody>
+    </table>
+
+    <h2 id="sborka">Сборка</h2>
+    <dl class="gloss">
+      <dt>Maven и mvnw</dt>
+      <dd>Сборщик. <code>mvnw</code> в корне сам берёт нужный Maven. <code>./mvnw package</code> компилирует, гоняет тесты и кладёт jar в <code>target/</code>.</dd>
+      <dt>Модуль</dt>
+      <dd>Папка со своим <code>pom.xml</code>. Родитель в корне только перечисляет <code>common</code>, <code>notify-service</code>, <code>repair-service</code>, <code>gateway</code>.</dd>
+      <dt>jar</dt>
+      <dd>Собранная программа. Запуск — <code>java -jar</code>. Имена: <code>gateway.jar</code>, <code>repair-service.jar</code>, <code>notify-service.jar</code>.</dd>
+      <dt>Spring Boot</dt>
+      <dd>Каркас, который поднимает HTTP-сервер, читает yml и создаёт объекты по конструкторам. Версия проекта 4.1.2, Java 21.</dd>
+      <dt>Образ Docker</dt>
+      <dd>Упаковка jar вместе с Java. Один <code>Dockerfile</code>, аргумент <code>SERVICE</code> выбирает модуль. Для чтения кода Docker не нужен.</dd>
+      <dt>Тег образа</dt>
+      <dd>Имя версии, например <code>clinic-repair:1.0.0</code>. Если новый экземпляр не стал ready, оставляют предыдущий тег.</dd>
+    </dl>
+
+    <div class="ask">
+      <strong>Как пользоваться</strong>
+      Нашёл слово — открой файл из <a href="../lessons/0001-karta-proekta.html#papki">карты</a> и найди его в коде. Если определение врёт относительно файла, скажи в чате: словарь поправим, а не будем защищать формулировку.
+    </div>
+  </main>
+</div>
+</body>
+</html>

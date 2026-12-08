@@ -1,6 +1,5 @@
 package ru.clinic.repairs.repair.app;
 
-import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.ResourceAccessException;
@@ -34,7 +33,6 @@ public class NotifyClient {
         try {
             client.post()
                     .uri("/api/notifications")
-                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + properties.notifyToken())
                     .header("Idempotency-Key", repairId.toString())
                     .contentType(MediaType.APPLICATION_JSON)
                     .body(Map.of(

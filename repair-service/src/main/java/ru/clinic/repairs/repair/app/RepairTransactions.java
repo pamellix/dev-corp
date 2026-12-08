@@ -149,7 +149,7 @@ public class RepairTransactions {
     }
 
     private String nextNumber() {
-        Object value = entityManager.createNativeQuery("SELECT NEXT VALUE FOR repair_number_seq").getSingleResult();
+        Object value = entityManager.createNativeQuery("SELECT nextval('repair_number_seq')").getSingleResult();
         return "REP-" + ((Number) value).longValue();
     }
 
@@ -185,7 +185,6 @@ public class RepairTransactions {
                 entity.getNotificationState(),
                 actions,
                 lines,
-                entity.getCreatedAt(),
                 entity.getUpdatedAt());
     }
 

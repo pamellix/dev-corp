@@ -17,7 +17,7 @@ import java.util.UUID;
 public class RepairRequestEntity {
 
     @Id
-    @Column(name = "id", length = 36, nullable = false)
+    @Column(name = "id", nullable = false, columnDefinition = "uuid")
     private UUID id;
 
     @Column(name = "request_number", length = 32, nullable = false, unique = true)
@@ -49,8 +49,8 @@ public class RepairRequestEntity {
     private String notificationState;
 
     @Version
-    @Column(name = "version")
-    private Long version;
+    @Column(name = "version", nullable = false)
+    private long version;
 
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
@@ -138,7 +138,7 @@ public class RepairRequestEntity {
         this.notificationState = notificationState;
     }
 
-    public Long getVersion() {
+    public long getVersion() {
         return version;
     }
 

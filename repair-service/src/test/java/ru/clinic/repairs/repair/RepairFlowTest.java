@@ -7,10 +7,12 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.context.annotation.Import;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.web.client.RestClient;
 import ru.clinic.repairs.repair.app.NotifyClient;
 import ru.clinic.repairs.repair.app.NotifyOutcome;
+import ru.clinic.repairs.repair.support.RepairTestJwtDecoder;
 
 import java.util.UUID;
 
@@ -21,6 +23,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.when;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@Import(RepairTestJwtDecoder.class)
 class RepairFlowTest {
 
     @LocalServerPort
@@ -36,9 +39,9 @@ class RepairFlowTest {
     void requestMovesThroughRolesAndKeepsOneOpenSlot() {
         when(notifyClient.send(any(), anyString())).thenReturn(NotifyOutcome.ok());
         Integer migrations = jdbc.queryForObject(
-                "SELECT COUNT(*) FROM \"flyway_schema_history\" WHERE \"version\" IN ('1','2') AND \"success\" = TRUE",
+                "SELECT COUNT(*) FROM \"flyway_schema_history\" WHERE \"version\" IN ('1','2','3') AND \"success\" = TRUE",
                 Integer.class);
-        assertEquals(2, migrations);
+        assertEquals(3, migrations);
 
         RestClient client = RestClient.builder().baseUrl("http://127.0.0.1:" + port).build();
         var anonymous = client.get().uri("/api/repairs").exchange((request, response) -> response.getStatusCode().value());
@@ -135,9 +138,12 @@ class RepairFlowTest {
     }
 
     private static void actor(org.springframework.http.HttpHeaders headers, String name, String role, String key) {
-        headers.setBearerAuth("repair-demo-token");
-        headers.set("X-Actor", name);
-        headers.set("X-Actor-Role", role);
+        headers.setBearerAuth(switch (role) {
+            case "RECEPTIONIST" -> RepairTestJwtDecoder.RECEPTIONIST;
+            case "LEAD" -> RepairTestJwtDecoder.LEAD;
+            case "TECHNICIAN" -> RepairTestJwtDecoder.TECHNICIAN;
+            default -> throw new IllegalArgumentException(role);
+        });
         if (key != null) {
             headers.set("Idempotency-Key", key);
         }

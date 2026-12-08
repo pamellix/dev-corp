@@ -21,7 +21,7 @@ public class RepairHistoryEntity {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(name = "request_id", length = 36, nullable = false)
+    @Column(name = "request_id", nullable = false, columnDefinition = "uuid")
     private UUID requestId;
 
     @Enumerated(EnumType.STRING)

@@ -1,0 +1,143 @@
+{
+  "realm": "clinic",
+  "enabled": true,
+  "registrationAllowed": false,
+  "roles": {
+    "realm": [
+      { "name": "RECEPTIONIST" },
+      { "name": "LEAD" },
+      { "name": "TECHNICIAN" },
+      { "name": "ADMIN" },
+      { "name": "NOTIFY_CALLER" }
+    ]
+  },
+  "clients": [
+    {
+      "clientId": "clinic-gateway",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "secret": "${CLINIC_GATEWAY_CLIENT_SECRET}",
+      "directAccessGrantsEnabled": false,
+      "standardFlowEnabled": true,
+      "serviceAccountsEnabled": false,
+      "redirectUris": [
+        "http://127.0.0.1:8080/login/oauth2/code/keycloak"
+      ],
+      "webOrigins": [
+        "http://127.0.0.1:8080"
+      ],
+      "protocolMappers": [
+        {
+          "name": "repair-service-audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "consentRequired": false,
+          "config": {
+            "included.client.audience": "repair-service",
+            "id.token.claim": "false",
+            "access.token.claim": "true"
+          }
+        }
+      ]
+    },
+    {
+      "clientId": "repair-service",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": true,
+      "directAccessGrantsEnabled": false,
+      "standardFlowEnabled": false,
+      "serviceAccountsEnabled": false,
+      "bearerOnly": true
+    },
+    {
+      "clientId": "notify-service",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": true,
+      "directAccessGrantsEnabled": false,
+      "standardFlowEnabled": false,
+      "serviceAccountsEnabled": false,
+      "bearerOnly": true
+    },
+    {
+      "clientId": "clinic-notify",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "secret": "${CLINIC_NOTIFY_CLIENT_SECRET}",
+      "directAccessGrantsEnabled": false,
+      "standardFlowEnabled": false,
+      "serviceAccountsEnabled": true,
+      "clientAuthenticatorType": "client-secret",
+      "protocolMappers": [
+        {
+          "name": "notify-service-audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "consentRequired": false,
+          "config": {
+            "included.client.audience": "notify-service",
+            "id.token.claim": "false",
+            "access.token.claim": "true"
+          }
+        }
+      ]
+    }
+  ],
+  "users": [
+    {
+      "username": "receptionist",
+      "enabled": true,
+      "firstName": "Reception",
+      "lastName": "Desk",
+      "email": "receptionist@example.local",
+      "emailVerified": true,
+      "requiredActions": [],
+      "credentials": [{ "type": "password", "value": "desk123", "temporary": false }],
+      "realmRoles": ["RECEPTIONIST"]
+    },
+    {
+      "username": "lead",
+      "enabled": true,
+      "firstName": "Lead",
+      "lastName": "Manager",
+      "email": "lead@example.local",
+      "emailVerified": true,
+      "requiredActions": [],
+      "credentials": [{ "type": "password", "value": "lead123", "temporary": false }],
+      "realmRoles": ["LEAD"]
+    },
+    {
+      "username": "technician",
+      "enabled": true,
+      "firstName": "Tech",
+      "lastName": "User",
+      "email": "technician@example.local",
+      "emailVerified": true,
+      "requiredActions": [],
+      "credentials": [{ "type": "password", "value": "tech123", "temporary": false }],
+      "realmRoles": ["TECHNICIAN"]
+    },
+    {
+      "username": "admin",
+      "enabled": true,
+      "firstName": "Admin",
+      "lastName": "User",
+      "email": "admin@example.local",
+      "emailVerified": true,
+      "requiredActions": [],
+      "credentials": [{ "type": "password", "value": "admin123", "temporary": false }],
+      "realmRoles": ["ADMIN"]
+    },
+    {
+      "username": "service-account-clinic-notify",
+      "enabled": true,
+      "emailVerified": false,
+      "serviceAccountClientId": "clinic-notify",
+      "realmRoles": ["NOTIFY_CALLER"],
+      "clientRoles": {}
+    }
+  ]
+}

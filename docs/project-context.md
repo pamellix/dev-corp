@@ -2,22 +2,21 @@
 
 Внутренние заявки на ремонт для небольшой сети клиник. Регистратор подаёт заявку, руководитель согласует или отклоняет, мастер переводит её в работу и закрывает, администратор может отменить. Согласование и отмена — разные обязанности.
 
-Стек: Java 21, Spring Boot 4.1.2, Maven. Три процесса: дверь `gateway` (8080), владелец данных `repair-service` (8081), уведомления `notify-service` (8082). База — файл H2 в режиме PostgreSQL, миграции Flyway. Повтор вызова уведомления — Resilience4j. Сотрудник запускает всё одной командой и код не пишет.
+Стек: Java 21, Spring Boot, Maven. Три процесса: дверь `gateway` (8080), владелец данных `repair-service` (8081), уведомления `notify-service` (8082). Заявки — **PostgreSQL** (Flyway V1–V3). Вход: Keycloak (8083), Authorization Code, сессия в **Redis**, cookie `SESSION`. Между сервисами — Bearer JWT (`repair-service` / `notify-service`), notify вызывается по **client credentials** (`clinic-notify`, роль `NOTIFY_CALLER`).
 
-Пособие: `/cursor/stores/bc-455b6604-f743-44d6-90d8-86e44f72f410/docs/guide.md`
+Инфраструктура локально: `./infra-up.sh` (Redis, Postgres, Keycloak) или полный `docker-compose.lab9.yml` (+ Prometheus, Loki, Tempo, Grafana).
 
-Запуск из `/agent/clinic-repairs`:
+Пособие: [guide.md](guide.md). Запуск: [instruction.html](instruction.html).
 
 ```bash
+./infra-up.sh   # Postgres default password clinic
 ./run.sh
 ```
 
-Остановка: `./stop.sh`.
+Остановка приложений: `./stop.sh`.
 
-Классы, с которых стартуют процессы:
+Классы запуска: `gateway/.../GatewayApplication.java`, `repair-service/.../RepairApplication.java`, `notify-service/.../NotifyApplication.java`.
 
-- `/agent/clinic-repairs/gateway/src/main/java/ru/clinic/repairs/gateway/GatewayApplication.java`
-- `/agent/clinic-repairs/repair-service/src/main/java/ru/clinic/repairs/repair/RepairApplication.java`
-- `/agent/clinic-repairs/notify-service/src/main/java/ru/clinic/repairs/notify/NotifyApplication.java`
+Учебные пользователи Keycloak realm `clinic`: `receptionist` / `desk123`, `lead` / `lead123`, `technician` / `tech123`, `admin` / `admin123` (пароль только на форме Keycloak).
 
-Учебные входы: `receptionist` / `desk123`, `lead` / `lead123`, `technician` / `tech123`, `admin` / `admin123`.
+H2 в `data/` сохраняется; runtime — Postgres. Импорт вручную: `…/import-h2-to-postgres.sh rehearse` или `import --confirm-target=clinic` в пустую `clinic` до первого `repair-service` (не при `./run.sh`).

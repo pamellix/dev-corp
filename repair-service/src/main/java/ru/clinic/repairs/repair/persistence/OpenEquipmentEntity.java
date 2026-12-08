@@ -24,7 +24,7 @@ public class OpenEquipmentEntity {
     @Column(name = "equipment", length = 120, nullable = false)
     private String equipment;
 
-    @Column(name = "request_id", length = 36, nullable = false)
+    @Column(name = "request_id", nullable = false, columnDefinition = "uuid")
     private UUID requestId;
 
     public void setClinic(String clinic) {

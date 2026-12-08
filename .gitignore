@@ -4,3 +4,6 @@ data/
 .idea/
 *.iml
 .mvn/wrapper/maven-wrapper.jar
+.env
+.env.*
+!.env.example

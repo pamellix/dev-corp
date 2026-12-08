@@ -43,7 +43,6 @@ public final class RepairPayloads {
             String notificationState,
             List<RepairStatus> allowedActions,
             List<HistoryLine> history,
-            Instant createdAt,
             Instant updatedAt) {
     }
 

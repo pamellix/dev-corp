@@ -27,7 +27,7 @@ public class IdempotencyEntity {
     @Column(name = "fingerprint", length = 64, nullable = false)
     private String fingerprint;
 
-    @Column(name = "request_id", length = 36, nullable = false)
+    @Column(name = "request_id", nullable = false, columnDefinition = "uuid")
     private UUID requestId;
 
     public String getFingerprint() {

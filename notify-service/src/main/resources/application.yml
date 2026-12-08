@@ -4,11 +4,17 @@ server:
 spring:
   application:
     name: notify-service
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          issuer-uri: http://127.0.0.1:8083/realms/clinic
+          audiences: notify-service
 
 clinic:
-  service-token: notify-demo-token
   # Первый вызов специально дольше таймаута клиента (800 мс).
   first-delay: 1500ms
+  otlp-traces-endpoint: http://127.0.0.1:4318/v1/traces
 
 management:
   server:

@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
-# Одна команда: собрать три сервиса и запустить их.
+# Собрать три сервиса, показать их журналы в этом терминале.
+# Ctrl+C останавливает все три. Закрытие окна терминала тоже.
 set -euo pipefail
+set -m
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 cd "$ROOT"
 mkdir -p "$ROOT/.run" "$ROOT/data"
@@ -21,6 +23,20 @@ stop_one() {
   fi
 }
 
+cleanup() {
+  trap - EXIT INT TERM HUP
+  echo
+  echo "останавливаю дверь, заявки и письма"
+  stop_one gateway
+  stop_one repair
+  stop_one notify
+}
+
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+trap 'exit 129' HUP
+
 stop_one gateway
 stop_one repair
 stop_one notify
@@ -28,12 +44,25 @@ stop_one notify
 start_one() {
   local name="$1"
   local jar="$2"
-  nohup java -Dfile.encoding=UTF-8 -jar "$jar" > "$ROOT/.run/${name}.log" 2>&1 &
+  java -Dfile.encoding=UTF-8 -jar "$jar" > "$ROOT/.run/${name}.log" 2>&1 &
   echo $! > "$ROOT/.run/${name}.pid"
   echo "стартовал ${name}, pid $(cat "$ROOT/.run/${name}.pid"), журнал $ROOT/.run/${name}.log"
 }
 
 export CLINIC_DB="$ROOT/data/repair"
+# shellcheck source=infra/dev-env.sh
+source "$ROOT/infra/dev-env.sh"
+
+if ! redis-cli -h "$CLINIC_REDIS_HOST" -p "$CLINIC_REDIS_PORT" ping 2>/dev/null | grep -q PONG; then
+  echo "Redis недоступен на $CLINIC_REDIS_HOST:$CLINIC_REDIS_PORT — сначала ./infra-up.sh" >&2
+  exit 1
+fi
+
+if ! docker compose -f "$ROOT/docker-compose.lab9.yml" exec -T postgres pg_isready -U clinic -d clinic -q 2>/dev/null; then
+  echo "Postgres недоступен (127.0.0.1:5432, user clinic, password из CLINIC_DB_PASSWORD) — сначала ./infra-up.sh" >&2
+  exit 1
+fi
+
 start_one notify "$ROOT/notify-service/target/notify-service.jar"
 start_one repair "$ROOT/repair-service/target/repair-service.jar"
 start_one gateway "$ROOT/gateway/target/gateway.jar"
@@ -60,7 +89,9 @@ wait_url http://127.0.0.1:8080/livez
 
 cat <<EOF
 Система запущена.
-Дверь для сотрудников: http://127.0.0.1:8080
-Учётные записи: receptionist/desk123, lead/lead123, technician/tech123, admin/admin123
-Остановить: $ROOT/stop.sh
+Дверь: http://127.0.0.1:8080 | Keycloak: http://127.0.0.1:8083 | Postgres: clinic@127.0.0.1:5432 (пароль CLINIC_DB_PASSWORD, dev-default clinic)
+Вход Keycloak: receptionist/desk123, lead/lead123, technician/tech123, admin/admin123
+Журналы: .run/notify.log, .run/repair.log, .run/gateway.log | Ctrl+C останавливает все три.
 EOF
+
+tail -n 20 -F "$ROOT/.run/notify.log" "$ROOT/.run/repair.log" "$ROOT/.run/gateway.log"

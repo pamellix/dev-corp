@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Три работы к сдаче</title>
+  <link rel="stylesheet" href="../assets/course.css">
+</head>
+<body>
+<div class="layout">
+  <nav class="toc" aria-label="Содержание">
+    <p>На этой странице</p>
+    <ol>
+      <li><a href="#nomera">Номера</a></li>
+      <li><a href="#dom">Свой проект</a></li>
+      <li><a href="#dver">Пятая: дверь</a></li>
+      <li><a href="#sosed">Девятая: сосед</a></li>
+      <li><a href="#fraza">Три фразы</a></li>
+      <li><a href="#proverka">Проверь себя</a></li>
+    </ol>
+    <p style="margin-top:1.2rem"><a href="0001-karta-proekta.html">Карта проекта</a></p>
+    <p><a href="../reference/glossariy.html">Словарь</a></p>
+  </nav>
+
+  <main>
+    <p class="kicker">Урок 2 · сдача</p>
+    <h1>Четвёртая, пятая и девятая</h1>
+    <p class="lead">Пропуск сотрудника лежит в ящике двери. Браузер держит только номерок. Письмо можно не дождаться, согласование из-за этого не стирается.</p>
+
+    <div class="source">
+      <strong>Откуда это</strong>
+      Номера сверены со <a href="https://lms.ctutp.ru/lms/courses/3clnvjvlns">списком курса</a> 3 декабря 2026. Поведение клиники сверено с <code>gateway/.../SecurityConfig.java</code>, <code>BearerTokenRelayInterceptor</code>, <code>repair-service/.../SecurityConfig.java</code>, <code>NotifyClientCredentialsInterceptor</code>, <code>SessionController</code> и <code>docs/gateway-oauth-validation.md</code>. Учебные client secret для локального стенда — в <code>infra/dev-env.sh</code> и realm; боевые значения только через переменные окружения, не через коммит <code>.env</code>.
+    </div>
+
+    <h2 id="nomera">Номера, которые легко перепутать</h2>
+    <table>
+      <thead>
+        <tr><th>Как сказать</th><th>Официальное имя</th><th>Что показать в этой папке</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>Четвёртый урок</td>
+          <td>Рефлексия и домашний проект. Практической работы № 4 в списке нет</td>
+          <td>Своя добавка: Keycloak и Grafana. Файл назван «Лаба 9», на курсе это другие номера</td>
+        </tr>
+        <tr>
+          <td>Практическая № 3</td>
+          <td>OAuth, OpenID Connect, JWT</td>
+          <td>Вход через Keycloak, realm <code>clinic</code></td>
+        </tr>
+        <tr>
+          <td>Практическая № 5</td>
+          <td>API Gateway, BFF, передача токена</td>
+          <td>Дверь на 8080: печенье у браузера, пропуск в сессии, дальше заголовок <code>Authorization</code></td>
+        </tr>
+        <tr>
+          <td>Практическая № 7</td>
+          <td>Промышленная наблюдаемость</td>
+          <td>Prometheus на 9090 и доска Grafana «Clinic HTTP / 5xx»</td>
+        </tr>
+        <tr>
+          <td>Практическая № 9</td>
+          <td>Защита от отказов внешней зависимости</td>
+          <td>Две попытки письма. Выключателя, семафора и лимита частоты в коде нет</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <h2 id="dom">Своя добавка: бюро пропусков и доска счётчиков</h2>
+    <p class="term"><b>Keycloak</b> — отдельная программа, которая проверяет имя и пароль и выдаёт пропуск. Пропуск здесь — JWT: строка, подписанная ключом бюро. Сервис заявок проверяет подпись по открытому ключу и читает роль.</p>
+    <p>Бюро слушает <code>http://127.0.0.1:8083</code>. Консоль: <code>admin</code> / <code>admin</code> (только учебный стенд). Мир <code>clinic</code>. Клиент двери — <code>clinic-gateway</code>; локальный demo-secret задан в <code>infra/dev-env.sh</code> / realm, в репозиторий не кладут свои секреты. Четыре сотрудника:</p>
+    <ul>
+      <li><code>receptionist</code> / <code>desk123</code> — роль <code>RECEPTIONIST</code></li>
+      <li><code>lead</code> / <code>lead123</code> — роль <code>LEAD</code></li>
+      <li><code>technician</code> / <code>tech123</code> — роль <code>TECHNICIAN</code></li>
+      <li><code>admin</code> / <code>admin123</code> — роль <code>ADMIN</code></li>
+    </ul>
+    <p>Страница на <code>8080</code> <strong>не</strong> принимает пароль в API: редирект на <code>/oauth2/authorization/keycloak</code>, имя и пароль вводятся на форме Keycloak. Дверь меняет code на токены; access token хранится в Redis (Spring Session), браузер видит cookie <code>SESSION</code>.</p>
+    <p>Роль из <code>realm_access.roles</code> → <code>ROLE_RECEPTIONIST</code> и соседние в <code>SecurityConfig</code>. После входа — <code>sessionFixation().migrateSession()</code>.</p>
+    <details>
+      <summary>Исторический срез (больше не в коде)</summary>
+      <p>Раньше страница слала <code>POST /api/login</code>, дверь ходила в бюро с <code>grant_type=password</code>. Такой вход удалён: пароль человека не должен проходить через API двери.</p>
+    </details>
+    <p class="term"><b>Grafana</b> — доска графиков. Сами числа собирает Prometheus: раз в 5 секунд он читает три служебных адреса, <code>127.0.0.1:9080</code>, <code>9081</code> и <code>9082</code>. Доска открывается на <code>http://127.0.0.1:3000</code>, вход <code>admin</code> / <code>admin</code>, имя доски <b>Clinic HTTP / 5xx</b>. На ней поток запросов по кодам, поток 5xx, 5xx по программе, частые пути за 5 минут и 95-й перцентиль задержки. Номер заявки в эти графики не кладётся.</p>
+    <p>Чтобы увидеть 5xx, останови программу заявок и нажми действие на странице. Дверь подождёт до 5 секунд и ответит 502. На графике всплеск будет у двери, потому что программа заявок в этот момент молчит.</p>
+    <p>Сказать преподавателю: «Пароли проверяет Keycloak. Дверь — BFF: Redis-сессия, Bearer к заявкам. Grafana рисует HTTP-коды, Prometheus снимает каждые 5 секунд.»</p>
+
+    <h2 id="dver">Пятая работа: дверь держит пропуск</h2>
+    <p>Идея работы: браузер знает один адрес. Access token не в <code>localStorage</code> / <code>sessionStorage</code>. Cookie <code>SESSION</code> (HttpOnly, SameSite Lax, 30 минут) — только id сессии; токены в Redis (<code>spring.session.store-type: redis</code>).</p>
+    <p>К заявкам Bearer подставляет <code>BearerTokenRelayInterceptor</code>, не <code>RepairGatewayController</code>. Адрес заявок — <code>clinic.repair-url</code>. OAuth: <code>/oauth2/**</code>, <code>POST /api/logout</code>, <code>/api/me</code>, <code>/api/csrf</code>, пробы.</p>
+    <p class="term"><b>CSRF</b> — второй секрет рядом с печеньем. Чужой сайт может заставить браузер послать печенье, прочитать второй секрет он не может. Страница сначала делает <code>GET /api/csrf</code> и кладёт значение в заголовок. Без него дверь отвечает 403 «Недостаточно прав или нет ключа CSRF» и в заявки не ходит.</p>
+    <p>Сервис заявок stateless: только Bearer JWT Keycloak, <code>issuer-uri</code> и audience <code>repair-service</code>. Роли из <code>realm_access</code> (четыре человеческие). Письма — отдельный JWT от client credentials <code>clinic-notify</code>, audience <code>notify-service</code>, роль <code>NOTIFY_CALLER</code>.</p>
+    <p>Как в образце курса: Authorization Code, Redis-сессия. На обрыве заявок дверь отдаёт 502 (статус мог уже сохраниться).</p>
+    <details>
+      <summary>Исторический срез (больше не в коде)</summary>
+      <p>Был общий секрет <code>repair-demo-token</code> / <code>notify-demo-token</code>, заголовки <code>X-Actor</code>, фильтр <code>ServiceTokenFilter</code>, сессия в памяти и <code>JSESSIONID</code>. Удалено в пользу JWT и Redis.</p>
+    </details>
+    <p>Ждать соединение с заявками дверь готова 500 мс, ответ — 5 с. Повтора у двери нет.</p>
+    <p>Сказать преподавателю: «Браузер держит печенье, пропуск лежит в сессии двери и уходит в заявки заголовком Bearer. Правила статуса на двери нет. Прямой вызов порта 8081 без пропуска получает 401.»</p>
+
+    <h2 id="sosed">Девятая работа: сосед может молчать</h2>
+    <p>В курсе внешний сосед — рекомендации к книге. Они необязательны. После череды сбоев каталог перестаёт туда звонить и честно пишет в ответе <code>degraded: true</code>. Окно в том образце — 10 последних вызовов, решение после 5, порог 50% ошибок, пауза разомкнутого выключателя 10 секунд, в полуоткрытом состоянии две пробы. Параллельных вызовов рекомендаций не больше 4. Учебный лимит частоты — 100 операций в секунду, отдельный профиль снижает его до 2 за 30 секунд. Живость самого каталога, адрес <code>/livez</code>, от падения соседа не становится DOWN.</p>
+    <p>В клинике этого выключателя, семафора и лимита частоты нет. Сосед здесь — письма, и правило другое.</p>
+    <p>Сначала <code>RepairTransactions.transition</code> записывает статус. Потом, и только если статус стал <code>APPROVED</code>, <code>NotifyClient.send</code> зовёт порт 8082. Письмо стоит снаружи записи в базу. Согласование из-за молчания писем не откатывается: это критичное решение, его нельзя подменить «успешным» пустым ответом.</p>
+    <p>Цифры ожидания письма, файл <code>repair-service/src/main/resources/application.yml</code>:</p>
+    <ul>
+      <li>соединение — 400 мс</li>
+      <li>ответ — 800 мс</li>
+      <li>пауза перед второй попыткой — 120 мс</li>
+      <li>бюджет на все попытки — 2,5 с</li>
+      <li>попыток максимум 2, первая уже считается</li>
+    </ul>
+    <p>Повтор бывает при обрыве и при ответах 429, 502, 503, 504. Ответ 500 и обычная ошибка клиента второй попытки не получают. Первый вызов писем специально спит 1500 мс, это дольше 800 мс, поэтому первая попытка не успевает, вторая проходит сразу. Ключ повтора — id заявки, второе письмо из-за опоздавшего первого не заводится.</p>
+    <p>Если и вторая попытка умерла, статус остаётся <code>APPROVED</code>, поле <code>notificationState</code> становится <code>PENDING</code>. Журнал заявок: «заявка уже согласована, уведомление не отправилось».</p>
+    <p>Сказать преподавателю: «Письмо необязательно для уже принятого согласования, но ошибку письма я не прячу под видом отмены. Две попытки, бюджет 2,5 секунды. Выключатель из девятой работы курса в этой копии не собран.»</p>
+
+    <h2 id="fraza">Три фразы</h2>
+    <ol>
+      <li>Keycloak на 8083. Дверь — OAuth code, Redis, cookie <code>SESSION</code>. Grafana на 3000, Prometheus каждые 5 секунд.</li>
+      <li>На заявки дверь ставит <code>Authorization: Bearer</code>. Адрес заявок из настройки. Без CSRF изменяющий запрос получает 403 ещё на двери.</li>
+      <li>Согласование пишется до письма. Попыток письма две. Первая спит 1500 мс и не укладывается в 800 мс. Если письмо так и не ушло, статус <code>APPROVED</code>, доставка <code>PENDING</code>.</li>
+    </ol>
+
+    <h2 id="proverka">Проверь себя</h2>
+    <p>Ответь до того, как читать пояснение.</p>
+
+    <div class="quiz" data-quiz>
+      <p class="q">Куда дверь кладёт пропуск после входа?</p>
+      <div class="quiz-options">
+        <button type="button" class="choice">В базу заявок рядом со статусом</button>
+        <button type="button" class="choice" data-ok="1">В Redis-сессию двери, браузер держит cookie SESSION</button>
+        <button type="button" class="choice">В localStorage страницы на порту 8080</button>
+        <button type="button" class="choice">В сервис писем до первой попытки</button>
+      </div>
+      <p class="why" hidden>Access token в Redis через Spring Session. В localStorage пропуск не пишется.</p>
+    </div>
+
+    <div class="quiz" data-quiz>
+      <p class="q">Заявки молчат. Что отвечает дверь?</p>
+      <div class="quiz-options">
+        <button type="button" class="choice">Ждёт без предела и пишет 200</button>
+        <button type="button" class="choice">Делает вторую попытку и пишет 500</button>
+        <button type="button" class="choice" data-ok="1">Ждёт пять секунд и пишет 502</button>
+        <button type="button" class="choice">Откатывает статус назад и пишет 409</button>
+      </div>
+      <p class="why" hidden>Чтение ответа ограничено 5 секундами. Повтора у двери нет. Код ответа — 502.</p>
+    </div>
+
+    <div class="quiz" data-quiz>
+      <p class="q">Письмо умерло на обеих попытках. Что в базе?</p>
+      <div class="quiz-options">
+        <button type="button" class="choice">Статус стирается, доставка тоже пуста</button>
+        <button type="button" class="choice">Статус остаётся, доставка уже SENT</button>
+        <button type="button" class="choice">Статус снова подан, письмо ждёт</button>
+        <button type="button" class="choice" data-ok="1">Статус согласован, доставка ещё ждёт</button>
+      </div>
+      <p class="why" hidden><code>APPROVED</code> уже записан. <code>notificationState</code> становится <code>PENDING</code>.</p>
+    </div>
+
+    <div class="ask">
+      <strong>Дальше</strong>
+      Если фраза ломается, оставайся на ней и спроси в чате. Я учитель по этому проекту. Карта всего пути — <a href="0001-karta-proekta.html">урок 1</a>, короткие слова — <a href="../reference/glossariy.html">словарь</a>.
+    </div>
+  </main>
+</div>
+<script src="../assets/quiz.js"></script>
+</body>
+</html>

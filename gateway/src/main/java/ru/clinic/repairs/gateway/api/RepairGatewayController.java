@@ -7,7 +7,6 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
-import org.springframework.security.core.GrantedAuthority;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -17,7 +16,7 @@ import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientResponseException;
 import org.slf4j.MDC;
-import ru.clinic.repairs.gateway.config.GatewayProperties;
+import ru.clinic.repairs.gateway.config.BearerTokenUnavailableException;
 
 import java.util.UUID;
 
@@ -32,11 +31,9 @@ public class RepairGatewayController {
     private static final Logger log = LoggerFactory.getLogger(RepairGatewayController.class);
 
     private final RestClient repairClient;
-    private final GatewayProperties properties;
 
-    public RepairGatewayController(RestClient repairRestClient, GatewayProperties properties) {
+    public RepairGatewayController(RestClient repairRestClient) {
         this.repairClient = repairRestClient;
-        this.properties = properties;
     }
 
     @GetMapping("/api/repairs")
@@ -71,9 +68,6 @@ public class RepairGatewayController {
             RestClient.RequestBodySpec spec = repairClient.method(org.springframework.http.HttpMethod.valueOf(method))
                     .uri(path)
                     .headers(headers -> {
-                        headers.setBearerAuth(properties.repairToken());
-                        headers.set("X-Actor", authentication.getName());
-                        headers.set("X-Actor-Role", role(authentication));
                         String key = request.getHeader("Idempotency-Key");
                         if (key != null && !key.isBlank()) {
                             headers.set("Idempotency-Key", key.trim());
@@ -97,10 +91,25 @@ public class RepairGatewayController {
                     .contentType(MediaType.APPLICATION_JSON)
                     .body(ex.getResponseBodyAsString());
         } catch (ResourceAccessException ex) {
+            if (hasBearerUnavailableCause(ex)) {
+                return json(request, HttpStatus.BAD_GATEWAY, "IDENTITY_UNAVAILABLE",
+                        "Нет токена для вызова сервиса заявок");
+            }
             log.warn("сервис заявок не ответил: {}", ex.getClass().getSimpleName());
             return json(request, HttpStatus.BAD_GATEWAY, "BAD_GATEWAY",
                     "Сервис заявок не ответил вовремя. Если создавали заявку, повторите запрос с тем же Idempotency-Key. Если меняли статус, откройте заявку и проверьте, успел ли статус сохраниться.");
         }
+    }
+
+    private static boolean hasBearerUnavailableCause(Throwable ex) {
+        Throwable current = ex;
+        while (current != null) {
+            if (current instanceof BearerTokenUnavailableException) {
+                return true;
+            }
+            current = current.getCause();
+        }
+        return false;
     }
 
     private static ResponseEntity<String> json(HttpServletRequest request, HttpStatus status, String code, String message) {
@@ -111,14 +120,5 @@ public class RepairGatewayController {
         return ResponseEntity.status(status)
                 .contentType(MediaType.APPLICATION_JSON)
                 .body("{\"error\":\"" + code + "\",\"message\":\"" + message + "\",\"requestId\":\"" + requestId + "\"}");
-    }
-
-    private static String role(Authentication authentication) {
-        return authentication.getAuthorities().stream()
-                .map(GrantedAuthority::getAuthority)
-                .filter(authority -> authority.startsWith("ROLE_"))
-                .map(authority -> authority.substring("ROLE_".length()))
-                .findFirst()
-                .orElse("");
     }
 }

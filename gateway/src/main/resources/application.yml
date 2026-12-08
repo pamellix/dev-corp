@@ -4,6 +4,7 @@ server:
     session:
       timeout: 30m
       cookie:
+        name: SESSION
         http-only: true
         same-site: lax
         secure: false
@@ -11,12 +12,38 @@ server:
 spring:
   application:
     name: gateway
+  session:
+    store-type: redis
+    redis:
+      namespace: clinic:gateway:session
+  data:
+    redis:
+      host: ${CLINIC_REDIS_HOST:127.0.0.1}
+      port: ${CLINIC_REDIS_PORT:6379}
+  web:
+    resources:
+      cache:
+        period: 0
+  security:
+    oauth2:
+      client:
+        provider:
+          keycloak:
+            issuer-uri: http://127.0.0.1:8083/realms/clinic
+        registration:
+          keycloak:
+            provider: keycloak
+            client-id: clinic-gateway
+            client-secret: ${CLINIC_GATEWAY_CLIENT_SECRET:clinic-gateway-secret}
+            authorization-grant-type: authorization_code
+            redirect-uri: "{baseUrl}/login/oauth2/code/{registrationId}"
+            scope: openid,profile,email
 
 clinic:
   repair-url: http://127.0.0.1:8081
-  repair-token: repair-demo-token
   connect-timeout: 500ms
   read-timeout: 5s
+  otlp-traces-endpoint: http://127.0.0.1:4318/v1/traces
 
 management:
   server:

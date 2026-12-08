@@ -2,6 +2,7 @@ package ru.clinic.repairs.notify;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
@@ -21,6 +22,7 @@ public class NotifyController {
     }
 
     @PostMapping("/api/notifications")
+    @PreAuthorize("hasRole('NOTIFY_CALLER')")
     public ResponseEntity<?> accept(
             @RequestHeader(value = "Idempotency-Key", required = false) String key,
             @RequestBody NotifyRequest request) {

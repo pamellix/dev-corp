@@ -4,6 +4,7 @@ import org.junit.jupiter.api.Test;
 
 import java.util.List;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -12,7 +13,14 @@ class RequestIdsTest {
     @Test
     void keepsOneCanonicalId() {
         String id = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
-        org.junit.jupiter.api.Assertions.assertEquals(id, RequestIds.normalize(List.of(id)));
+        assertEquals(id, RequestIds.normalize(List.of(id)));
+    }
+
+    @Test
+    void normalizesUppercaseUuidToLowercase() {
+        assertEquals(
+                "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
+                RequestIds.normalize(List.of("AAAAAAAA-BBBB-4CCC-8DDD-EEEEEEEEEEEE")));
     }
 
     @Test
@@ -20,7 +28,6 @@ class RequestIdsTest {
         assertUuid(RequestIds.normalize(List.of()));
         assertUuid(RequestIds.normalize(null));
         assertUuid(RequestIds.normalize(List.of("not-a-uuid")));
-        assertUuid(RequestIds.normalize(List.of("AAAAAAAA-BBBB-4CCC-8DDD-EEEEEEEEEEEE")));
         String replaced = RequestIds.normalize(List.of(
                 "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
                 "bbbbbbbb-bbbb-4ccc-8ddd-eeeeeeeeeeee"));

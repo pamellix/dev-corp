@@ -5,30 +5,41 @@ spring:
   application:
     name: repair-service
   datasource:
-    url: jdbc:h2:file:${CLINIC_DB:./data/repair};MODE=PostgreSQL;DB_CLOSE_DELAY=-1
-    driver-class-name: org.h2.Driver
-    username: sa
-    password:
+    url: jdbc:postgresql://127.0.0.1:5432/clinic
+    username: clinic
+    password: ${CLINIC_DB_PASSWORD:clinic}
   jpa:
     open-in-view: false
     hibernate:
       ddl-auto: validate
-    properties:
-      hibernate:
-        type:
-          preferred_uuid_jdbc_type: VARCHAR
   flyway:
     enabled: true
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          issuer-uri: http://127.0.0.1:8083/realms/clinic
+          audiences: repair-service
+      client:
+        provider:
+          keycloak:
+            issuer-uri: http://127.0.0.1:8083/realms/clinic
+        registration:
+          clinic-notify:
+            provider: keycloak
+            client-id: clinic-notify
+            client-secret: ${CLINIC_NOTIFY_CLIENT_SECRET:clinic-notify-secret}
+            authorization-grant-type: client_credentials
+            scope: openid
 
 clinic:
-  service-token: repair-demo-token
   notify-url: http://127.0.0.1:8082
-  notify-token: notify-demo-token
   connect-timeout: 400ms
   read-timeout: 800ms
   retry-budget: 2500ms
   retry-wait: 120ms
   seed: true
+  otlp-traces-endpoint: http://127.0.0.1:4318/v1/traces
 
 management:
   server:

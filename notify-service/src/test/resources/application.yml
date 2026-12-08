@@ -1,0 +1,14 @@
+spring:
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          audiences: notify-service
+
+clinic:
+  first-delay: 1ms
+  otlp-traces-endpoint: ""
+
+management:
+  server:
+    port: 0

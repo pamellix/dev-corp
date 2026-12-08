@@ -1,0 +1,357 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Карта проекта: заявки на ремонт</title>
+  <link rel="stylesheet" href="../assets/course.css">
+</head>
+<body>
+<div class="layout">
+  <nav class="toc" aria-label="Содержание">
+    <p>На этой странице</p>
+    <ol>
+      <li><a href="#odno">Одно предложение</a></li>
+      <li><a href="#tri">Три программы</a></li>
+      <li><a href="#put">Путь заявки</a></li>
+      <li><a href="#statusy">Статусы</a></li>
+      <li><a href="#roli">Кто что может</a></li>
+      <li><a href="#dannye">База</a></li>
+      <li><a href="#zashchita">Три защиты</a></li>
+      <li><a href="#pismo">Письмо и повтор</a></li>
+      <li><a href="#zhurnal">Журнал и счётчики</a></li>
+      <li><a href="#papki">Где какой файл</a></li>
+      <li><a href="#zapusk">Сборка и запуск</a></li>
+      <li><a href="#proverka">Проверь себя</a></li>
+      <li><a href="#vsluh">Своими словами</a></li>
+    </ol>
+    <p style="margin-top:1.2rem"><a href="../reference/glossariy.html">Словарь терминов</a></p>
+  </nav>
+
+  <main>
+    <p class="kicker">Урок 1 · клиника, ремонт оборудования</p>
+    <h1>Карта проекта</h1>
+    <p class="lead">Три отдельные Java-программы ведут заявки на ремонт. Сотрудник говорит только с первой. База есть только у второй. Третья только принимает фразу «заявку согласовали».</p>
+
+    <div class="source">
+      <strong>Откуда это</strong>
+      Поведение ниже сверено с кодом этой копии и с пособием <a href="../docs/guide.md">docs/guide.md</a>. Рамка Spring — в <a href="https://docs.spring.io/spring-boot/reference/index.html">справочнике Spring Boot</a>. Если слово незнакомо, оно есть в <a href="../reference/glossariy.html">словаре</a>. Неясно — спроси в этом чате, разберём на файле.
+    </div>
+
+    <h2 id="odno">Одно предложение</h2>
+    <p>Сеть клиник чинит оборудование по заявке. Регистратор её подаёт, руководитель согласует или отклоняет, мастер берёт в работу и закрывает, администратор может отменить. Согласовать и отменить — разные обязанности: администратор не подменяет руководителя.</p>
+    <p>Сайта с кнопками нет. Программы отвечают на HTTP: это обычный запрос «сделай вот это» и ответ с кодом. Код 200 — получилось, 201 — создано, 4xx — запрос не приняли, 5xx — программа на той стороне не справилась.</p>
+    <p class="term"><b>Порт</b> — номер двери на компьютере. <code>127.0.0.1</code> значит «только этот компьютер», снаружи сети запрос не придёт.</p>
+
+    <h2 id="tri">Три программы</h2>
+    <p>Один большой процесс спрятал бы сеть. Здесь сеть настоящая: у каждой программы свой порт, свой журнал и свой таймаут. Таймаут — сколько мы готовы ждать ответа, и не дольше.</p>
+    <div class="flow" aria-label="Кто кого вызывает">
+      <div>Сотрудник, curl или другой клиент</div>
+      <div class="arrow">http://127.0.0.1:8080 · Keycloak OAuth, cookie SESSION, Redis</div>
+      <div>Дверь, модуль <code>gateway</code>. Заявок не хранит.</div>
+      <div class="arrow">http://127.0.0.1:8081 · Bearer JWT (user token)</div>
+      <div>Заявки, модуль <code>repair-service</code>. Хозяин Postgres.</div>
+      <div class="arrow">после APPROVED · http://127.0.0.1:8082 · JWT service account</div>
+      <div>Письма, модуль <code>notify-service</code>. Память процесса, без базы.</div>
+    </div>
+    <table>
+      <thead>
+        <tr><th>Часть</th><th>Порт</th><th>С чего стартует</th><th>Зачем</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>Дверь</td>
+          <td>8080</td>
+          <td><a href="../gateway/src/main/java/ru/clinic/repairs/gateway/GatewayApplication.java">GatewayApplication</a></td>
+          <td>Вход, сессия, передача вызова дальше</td>
+        </tr>
+        <tr>
+          <td>Заявки</td>
+          <td>8081</td>
+          <td><a href="../repair-service/src/main/java/ru/clinic/repairs/repair/RepairApplication.java">RepairApplication</a></td>
+          <td>Правила статуса и файл базы</td>
+        </tr>
+        <tr>
+          <td>Письма</td>
+          <td>8082</td>
+          <td><a href="../notify-service/src/main/java/ru/clinic/repairs/notify/NotifyApplication.java">NotifyApplication</a></td>
+          <td>Сосед, который иногда отвечает медленно</td>
+        </tr>
+      </tbody>
+    </table>
+    <p class="term"><b>Модуль</b> — отдельная папка со своим <code>pom.xml</code>. Общий родитель <code>pom.xml</code> в корне только перечисляет четыре модуля: <code>common</code>, <code>notify-service</code>, <code>repair-service</code>, <code>gateway</code>. <code>common</code> сам не слушает порт: это библиотека, её подключают трое остальных.</p>
+    <p class="term"><b>Spring Boot</b> — способ запустить Java-программу, которая уже умеет принимать HTTP, читать <code>application.yml</code> и поднимать встроенный сервер. Класс с <code>main</code> помечен <code>@SpringBootApplication</code>. Версия в этом проекте — 4.1.2, язык — Java 21.</p>
+    <p class="term"><b>Контроллер</b> — класс, чьи методы привязаны к адресам. <code>@GetMapping("/api/repairs")</code> значит: на GET этого пути вызови этот метод. Список адресов двери записан явно в <a href="../gateway/src/main/java/ru/clinic/repairs/gateway/api/RepairGatewayController.java">RepairGatewayController</a>. Адрес сервиса заявок берётся из настройки, не из текста запроса: браузер не может подменить, куда дверь пойдёт.</p>
+    <p>Проверка «процесс жив» и «процесс готов работать»:</p>
+    <ul>
+      <li>дверь: <code>/livez</code> и <code>/readyz</code> на 8080. Оба просто отвечают «ready». Соседа они не опрашивают. Иначе сломанные заявки пометили бы мёртвой и дверь.</li>
+      <li>заявки: <code>/livez</code> отвечает «жива». <code>/readyz</code> делает <code>SELECT 1</code> к базе. База не открылась — ответ 503.</li>
+      <li>письма: и <code>/livez</code>, и <code>/readyz</code> есть, оба ничего не проверяют. Пособие упоминает у писем только <code>/livez</code>; в коде есть оба.</li>
+    </ul>
+
+    <h2 id="put">Путь одной заявки</h2>
+    <p>Это кусок, который стоит уметь пересказать. Закрой страницу на минуту после чтения и пройди шаги вслух.</p>
+    <ol>
+      <li>Регистратор на <code>8080</code> уходит на Keycloak (Authorization Code). Пароль не в API двери. <a href="../gateway/src/main/java/ru/clinic/repairs/gateway/config/SecurityConfig.java">SecurityConfig</a> — <code>oauth2Login</code>; <a href="../gateway/src/main/java/ru/clinic/repairs/gateway/api/SessionController.java">SessionController</a> — <code>/api/me</code>, <code>/api/csrf</code>, без <code>login</code>.</li>
+      <li>Браузер приносит cookie <code>SESSION</code>; токены в Redis. HttpOnly, скрипт access token не читает.</li>
+      <li>Перед действием клиент читает <code>GET /api/csrf</code> и присылает второй секрет заголовком, имя которого пришло в ответе. Без него дверь отвечает 403 и в заявки не ходит.</li>
+      <li>Создание: филиал, оборудование, поломка, место, <code>Idempotency-Key</code>. Дверь пересылает на 8081; Bearer — <code>BearerTokenRelayInterceptor</code> в SecurityConfig, не контроллер.</li>
+      <li>Сервис заявок в одном методе <code>create</code> класса <a href="../repair-service/src/main/java/ru/clinic/repairs/repair/app/RepairTransactions.java">RepairTransactions</a> пишет строку заявки, строку истории и пометку «на это оборудование уже есть открытая заявка». Номер вида <code>REP-1100</code> берётся из счётчика в базе.</li>
+      <li>Руководитель вызывает переход в <code>APPROVED</code>. Метод <code>transition</code> меняет статус и дописывает историю. Уже после сохранения <a href="../repair-service/src/main/java/ru/clinic/repairs/repair/app/RepairApplicationService.java">RepairApplicationService</a> зовёт письма.</li>
+      <li>Мастер проводит <code>APPROVED</code> → <code>IN_PROGRESS</code> → <code>DONE</code>. На конечном статусе пометка «оборудование занято» удаляется.</li>
+    </ol>
+    <p>При пустой базе две учебные заявки кладёт <a href="../repair-service/src/main/java/ru/clinic/repairs/repair/app/DemoDataSeeder.java">DemoDataSeeder</a>: принтер регистратуры <code>REP-1000</code> (ещё ждёт руководителя) и автоклав <code>REP-1001</code> (уже согласован). Если строки уже есть, он ничего не добавляет. Новые номера идут с <code>REP-1100</code>: учебные номера вписаны руками и счётчик не тратят.</p>
+
+    <h2 id="statusy">Статусы</h2>
+    <p>Статус — слово-состояние заявки. Список и русские названия — перечисление <a href="../repair-service/src/main/java/ru/clinic/repairs/repair/domain/RepairStatus.java">RepairStatus</a>. Разрешённые шаги — карта в <a href="../repair-service/src/main/java/ru/clinic/repairs/repair/domain/RepairWorkflow.java">RepairWorkflow</a>. Из «ждёт решения» нельзя прыгнуть в «готово»: в базе не должно оказаться состояния, которого процесс клиники не предусматривает.</p>
+    <p>Нажми статус. Ниже будет, кто имеет право сделать следующий шаг.</p>
+    <div id="walk" class="walk">
+      <div class="walk-nodes">
+        <button type="button" class="status" data-status="SUBMITTED">SUBMITTED</button>
+        <button type="button" class="status" data-status="APPROVED">APPROVED</button>
+        <button type="button" class="status" data-status="IN_PROGRESS">IN_PROGRESS</button>
+        <button type="button" class="status" data-status="REJECTED">REJECTED</button>
+        <button type="button" class="status" data-status="DONE">DONE</button>
+        <button type="button" class="status" data-status="CANCELLED">CANCELLED</button>
+      </div>
+      <div id="walk-out" class="walk-out" aria-live="polite">Выбери статус.</div>
+    </div>
+    <p class="term"><b>Конечный статус</b> — <code>REJECTED</code>, <code>DONE</code> или <code>CANCELLED</code>. Метод <code>terminal</code> в <code>RepairWorkflow</code>. С него нет исходящих рёбер, и бронь аппарата снимается. Иначе отклонённая заявка навсегда заняла бы оборудование.</p>
+
+    <h2 id="roli">Кто что может</h2>
+    <p>Роль — подпись к человеку. Её проверяют дважды, и это нарочно.</p>
+    <table>
+      <thead>
+        <tr><th>Кто</th><th>Имя</th><th>Пароль</th><th>Что может</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>Регистратор</td><td><code>receptionist</code></td><td><code>desk123</code></td><td>Создать заявку</td></tr>
+        <tr><td>Руководитель</td><td><code>lead</code></td><td><code>lead123</code></td><td>Согласовать или отклонить</td></tr>
+        <tr><td>Мастер</td><td><code>technician</code></td><td><code>tech123</code></td><td>Взять в работу и закрыть</td></tr>
+        <tr><td>Администратор</td><td><code>admin</code></td><td><code>admin123</code></td><td>Отменить. Согласовать не может</td></tr>
+      </tbody>
+    </table>
+    <p>Пароли сотрудников — учётки Keycloak realm <code>clinic</code> (учебные). Дверь их не хранит. Локальные demo-secret OAuth-клиентов — <code>infra/dev-env.sh</code> и realm; боевые секреты задают переменными, <code>.env</code> в git не кладут.</p>
+    <p>Первая проверка на двери: человек вошёл. Дверь не знает, можно ли ему согласовывать. Чужому без входа она отвечает 401 «Нужно войти».</p>
+    <p>Вторая проверка у хозяина данных. Над методами <a href="../repair-service/src/main/java/ru/clinic/repairs/repair/api/RepairController.java">RepairController</a> стоят пометки <code>@PreAuthorize</code>:</p>
+    <ul>
+      <li>создать может только <code>RECEPTIONIST</code>;</li>
+      <li>список и одну заявку видят все четыре роли;</li>
+      <li>вызвать смену статуса могут <code>LEAD</code>, <code>TECHNICIAN</code>, <code>ADMIN</code>.</li>
+    </ul>
+    <p>Дальше <code>RepairWorkflow.check</code> смотрит конкретный шаг. Мастер до метода смены статуса доходит, но согласовать ему нельзя: 403 и текст «Роли TECHNICIAN нельзя перевести заявку в APPROVED». Регистратор до метода не доходит: 403 «Этой роли нельзя выполнять такое действие».</p>
+    <p class="term"><b>Аннотация</b> — пометка над классом или методом, которую читает фреймворк. Сама по себе она код не исполняет. <code>@PreAuthorize</code> говорит защите: перед вызовом метода проверь роль.</p>
+    <p class="term"><b>Сессия</b> — Spring Session в Redis: браузер держит <code>SESSION</code>, токены не в JS. После входа — <code>migrateSession()</code>. Несколько экземпляров двери могут делить Redis.</p>
+    <p class="term"><b>CSRF</b> — второй секрет рядом с печеньем. Чужой сайт может заставить браузер послать печенье, но не может прочитать второй секрет. Сообщение двери при отказе: «Недостаточно прав или нет ключа CSRF». Если в журнале двери есть «сервис заявок ответил 403», вызов до хозяина данных дошёл, и отказал уже он.</p>
+    <p>Прямой вызов <code>http://127.0.0.1:8081/api/repairs</code> без Bearer JWT — 401 «Нужен Bearer JWT Keycloak». Resource server: <a href="../repair-service/src/main/java/ru/clinic/repairs/repair/config/SecurityConfig.java">SecurityConfig</a> заявок. Письма — JWT с ролью <code>NOTIFY_CALLER</code>, выдаёт client credentials <code>clinic-notify</code>.</p>
+    <p class="term"><b>Фильтр</b> — код до контроллера. Здесь: номер запроса (<code>RequestCorrelationFilter</code>) и проверка JWT Spring Security.</p>
+    <details>
+      <summary>Исторический срез (больше не в коде)</summary>
+      <p>Был <code>ServiceTokenFilter</code>, статические <code>repair-demo-token</code> / <code>notify-demo-token</code>, <code>POST /api/login</code>, <code>JSESSIONID</code> без Redis.</p>
+    </details>
+
+    <h2 id="dannye">База</h2>
+    <p>Таблица — лист: одни и те же колонки, много строк. Таблицы создаёт не Java-класс, а SQL-файл. Такой файл называется миграцией: его применяют один раз и потом не правят. Иначе на старой базе и на новой получились бы разные истории. Так устроены <a href="https://documentation.red-gate.com/flyway/flyway-concepts/migrations/versioned-migrations">версионные миграции Flyway</a>.</p>
+    <ul>
+      <li><a href="../repair-service/src/main/resources/db/migration/V1__create_repair.sql">V1__create_repair.sql</a> — заявки, история, ключи повтора, «оборудование занято», счётчик номеров.</li>
+      <li><a href="../repair-service/src/main/resources/db/migration/V2__add_location.sql">V2__add_location.sql</a> — колонка «где стоит». Её можно не заполнять, старые строки остаются годными.</li>
+      <li><a href="../repair-service/src/main/resources/db/migration/V3__align_postgres_schema.sql">V3__align_postgres_schema.sql</a> — UUID, <code>version NOT NULL</code>.</li>
+    </ul>
+    <p>Настройка <code>ddl-auto: validate</code> в <a href="../repair-service/src/main/resources/application.yml">application.yml</a> заявок значит: сверь классы с уже созданными таблицами. Разъехались — программа не стартует и базу молча не чинит.</p>
+    <p>Класс строки — <a href="../repair-service/src/main/java/ru/clinic/repairs/repair/persistence/RepairRequestEntity.java">RepairRequestEntity</a>. Наружу уходит другой объект, без внутреннего номера версии: запись <code>RepairResponse</code> в <a href="../repair-service/src/main/java/ru/clinic/repairs/repair/api/RepairPayloads.java">RepairPayloads</a>.</p>
+    <p class="term"><b>JPA-сущность</b> — Java-класс, чьи поля соответствуют колонкам таблицы. <code>@Entity</code> и <code>@Table(name = "repair_request")</code> говорят об этом соответствии. Репозиторий — интерфейс вроде <code>RepairRequestRepository</code>: методы <code>save</code> и <code>findById</code> Spring превращает в запросы. Писать SQL для обычного чтения не нужно.</p>
+    <p class="term"><b>Транзакция</b> — пачка записей, которая либо сохраняется целиком, либо не сохраняется никак. Метод <code>create</code> помечен <code>@Transactional</code>: заявка, история, бронь и ключ повтора попадают в базу вместе. Упала одна запись — отменяются все четыре.</p>
+    <p>Рабочая база — PostgreSQL в Docker (<code>127.0.0.1:5432/clinic</code>). Старый файл H2 <code>data/repair.mv.db</code>, если был, сохраняется; перенос — <code>repair-service/scripts/import-h2-to-postgres.sh</code> (см. <a href="../README.md">README</a>). <code>./run.sh</code> H2 не открывает.</p>
+
+    <h2 id="zashchita">Три защиты данных</h2>
+    <p><b>Одна открытая заявка на аппарат.</b> Пара «филиал + оборудование» уникальна в таблице <code>open_equipment</code>. Повтор даёт 409 и код <code>EQUIPMENT_BUSY</code>: «На это оборудование уже есть незакрытая заявка».</p>
+    <p><b>Повтор того же создания.</b> Клиент придумывает <code>Idempotency-Key</code> — UUID, стандартный случайный идентификатор. Тот же ключ того же сотрудника и тот же текст возвращают ту же заявку, заголовок <code>Idempotency-Replayed: true</code>. Второй строки база не создаёт. Тот же ключ и другой текст — 422, код <code>IDEMPOTENCY_MISMATCH</code>. «Тот же текст» — это отпечаток SHA-256 от филиала, оборудования, описания и места, его считает <a href="../repair-service/src/main/java/ru/clinic/repairs/repair/app/Fingerprint.java">Fingerprint</a>. Ключ без формата UUID — 400.</p>
+    <p class="term"><b>Идемпотентность</b> — повтор того же вызова не меняет результат во второй раз. Для создания это «верни уже созданную заявку». Для письма это «по идентификатору заявки письмо уже принято, второе не заводи».</p>
+    <p><b>Двое сохраняют одну строку сразу.</b> Поле <code>version</code> с пометкой <code>@Version</code> — оптимистичная блокировка. Программа не держит замок на строку всё время чтения. Она запоминает номер версии и при сохранении проверяет: номер всё ещё тот. Второй сотрудник получает 409 «Заявку уже изменил другой сотрудник. Откройте её заново и повторите действие». Обработчик — <a href="../repair-service/src/main/java/ru/clinic/repairs/repair/api/ApiExceptionHandler.java">ApiExceptionHandler</a>. Номер версии наружу в <code>RepairResponse</code> не отдаётся.</p>
+    <p>Потеряли ответ на создание — повтори тот же ключ. Потеряли ответ на согласование — повторное «согласовать» получит 409 <code>ILLEGAL_TRANSITION</code>, потому что статус уже <code>APPROVED</code>. Надо открыть заявку и прочитать её. Это разные поломки, чинятся по-разному.</p>
+
+    <h2 id="pismo">Письмо и повтор</h2>
+    <p>Согласованность здесь значит две вещи. В базе нет состояния, которого процесс не предусматривает. И письмо не отменяет уже принятое решение.</p>
+    <p>Сначала <code>transactions.transition</code> сохраняет статус, историю и, если статус конечный, снимает бронь. Потом <code>notifyClient.send</code>. Потом короткая отдельная запись <code>notificationState</code>: <code>SENT</code> или <code>PENDING</code>. Сетевой вызов внутри транзакции базы не сидит. Если письма нет, согласование остаётся, поле становится <code>PENDING</code>. Источник правды — строка заявки, не почтовый ящик.</p>
+    <p>Ждать одно письмо можно 800 миллисекунд, соединиться — 400. На все попытки отведено 2,5 секунды, пауза между ними 120 миллисекунд. Цифры — блок <code>clinic</code> в настройке заявок. Логика — <a href="../repair-service/src/main/java/ru/clinic/repairs/repair/app/NotifyRetry.java">NotifyRetry</a>. Библиотека — <a href="https://resilience4j.readme.io/docs/retry">Resilience4j Retry</a>: <code>maxAttempts(2)</code> считает и первую попытку, то есть запасной заход ровно один.</p>
+    <p>Повторяются обрыв и ответы 429, 502, 503, 504. Ответ 500 и обычная ошибка клиента не повторяются: второй заход не починит чужой дефект. Повтор ещё и не начнётся, если до паузы в 120 мс бюджет времени уже выбран.</p>
+    <p>Сервис писем специально медленный на первом заходе с новым ключом: сон 1500 мс в <a href="../notify-service/src/main/java/ru/clinic/repairs/notify/NotifyService.java">NotifyService</a>, настройка <code>first-delay</code>. Это учебная поломка вместо отдельной утилиты, которая рвёт сеть. Первая попытка не укладывается в 800 мс. Вторая приходит уже вторым заходом и проходит сразу. Опоздавший первый поток видит, что ключ принят, и пишет в журнал «долгий вызов опоздал». Ключ повтора письма — идентификатор заявки, поэтому второе уведомление не заводится. Память писем живёт в процессе: после перезапуска принятые ключи пропадают.</p>
+    <p>Дверь заявки не повторяет. Она ждёт ответ до 5 секунд. Если ответа нет, отдаёт 502 и просит проверить заявку: статус мог уже сохраниться, поэтому дверь не обещает, что «ничего не изменилось». Текст в <code>RepairGatewayController</code>.</p>
+
+    <h2 id="zhurnal">Журнал и счётчики</h2>
+    <p>Номер запроса, заголовок <code>X-Request-ID</code>, — один UUID на весь путь, чтобы три журнала искались одной фразой. Кривой, пустой или повторенный заголовок программа заменяет своим. Код — <a href="../common/src/main/java/ru/clinic/repairs/common/RequestIds.java">RequestIds</a> и фильтр <a href="../common/src/main/java/ru/clinic/repairs/common/RequestCorrelationFilter.java">RequestCorrelationFilter</a>. Фильтр стоит раньше проверки входа, поэтому отказ тоже попадает в журнал. Тот же <code>requestId</code> кладётся в JSON ошибки.</p>
+    <p class="term"><b>Трасса</b> — общий номер пути через несколько программ. Заголовок <code>traceparent</code> описан стандартом <a href="https://www.w3.org/TR/trace-context/">W3C Trace Context</a>: версия <code>00</code>, 32 шестнадцатеричных знака общего номера, 16 знаков номера куска, флаги. Нулевой номер стандарт запрещает, <code>TraceContext</code> его не принимает. В журнал это попадает как <code>request=… trace=… span=… parent=…</code>.</p>
+    <p><code>trace</code> одинаковый на двери, в заявках и в письмах. <code>span</code> — номер куска работы на этом процессе, у каждого свой. На исходящем вызове <a href="../common/src/main/java/ru/clinic/repairs/common/CorrelationInterceptor.java">CorrelationInterceptor</a> оставляет общий номер и ставит новый номер куска. У следующего процесса <code>parent</code> — как раз номер того куска, которым предыдущий сделал вызов. Свой <code>span</code> процесса в чужой запрос не копируется. Копия трассы уходит в Tempo фоном, через <a href="../common/src/main/java/ru/clinic/repairs/common/TraceExport.java">TraceExport</a>. Мёртвый сборщик заявку не держит.</p>
+    <p class="term"><b>Метрика</b> — счётчик, который можно спросить у программы. Счётчики заявок — <a href="../repair-service/src/main/java/ru/clinic/repairs/repair/app/RepairMetrics.java">RepairMetrics</a>. В коде это <code>clinic.repairs.opened</code>, <code>clinic.repairs.transitions</code> (метка <code>to</code> — новый статус) и <code>clinic.notify.calls</code> (метка <code>result</code> — <code>success</code> или <code>failure</code>). Наружу, в формате Prometheus, пособие называет их <code>clinic_repairs_opened_total</code>, <code>clinic_repairs_transitions_total</code> и <code>clinic_notify_calls_total</code>. Номер заявки в метрики не кладётся: иначе на каждую заявку заводилась бы новая кривая.</p>
+    <p>Смотреть их здесь, не на двери сотрудника: <code>http://127.0.0.1:9081/actuator/prometheus</code>. Порт 9081 слушает только этот компьютер. У двери служебный порт 9080, у писем 9082. Адрес <code>http://127.0.0.1:8080/actuator/prometheus</code> метрик сотруднику не отдаёт: без входа 401, со входом 403.</p>
+
+    <h2 id="papki">Где какой файл</h2>
+    <p>Пакет в Java — папка, в которую разложены классы. У заявок четыре слоя, и это удобная карта чтения.</p>
+    <table>
+      <thead>
+        <tr><th>Слой</th><th>Папка</th><th>Что там делать</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><code>domain</code></td>
+          <td><code>repair/domain</code></td>
+          <td>Статусы и разрешённые шаги. Spring тут не нужен: обычные классы.</td>
+        </tr>
+        <tr>
+          <td><code>app</code></td>
+          <td><code>repair/app</code></td>
+          <td>Сценарии: создать, перевести, позвать письма, посчитать метрику.</td>
+        </tr>
+        <tr>
+          <td><code>persistence</code></td>
+          <td><code>repair/persistence</code></td>
+          <td>Строки таблиц и интерфейсы чтения-записи.</td>
+        </tr>
+        <tr>
+          <td><code>api</code></td>
+          <td><code>repair/api</code></td>
+          <td>HTTP: адреса, тела запросов, коды ошибок.</td>
+        </tr>
+      </tbody>
+    </table>
+    <p>Порядок, если просят показать файл:</p>
+    <ol>
+      <li><a href="../repair-service/src/main/java/ru/clinic/repairs/repair/domain/RepairWorkflow.java">RepairWorkflow</a> — какие шаги вообще бывают</li>
+      <li><a href="../repair-service/src/main/java/ru/clinic/repairs/repair/app/RepairApplicationService.java">RepairApplicationService</a> — сначала база, потом письмо</li>
+      <li><a href="../gateway/src/main/java/ru/clinic/repairs/gateway/api/RepairGatewayController.java">RepairGatewayController</a> — дверь без правил статуса</li>
+      <li><a href="../common/src/main/java/ru/clinic/repairs/common/RequestCorrelationFilter.java">RequestCorrelationFilter</a> — общий номер в трёх журналах</li>
+      <li><a href="../Dockerfile">Dockerfile</a> — как это упаковали бы в три образа</li>
+    </ol>
+    <p>Образ — упакованная программа с нужной Java. Один рецепт на три образа, аргумент <code>SERVICE</code> выбирает, какой jar класть внутрь: <code>clinic-repair:1.0.0</code>, <code>clinic-notify:1.0.0</code>, <code>clinic-gateway:1.0.0</code>. Порядок выкладки в комментарии файла: сначала заявки (они применяют миграции), потом письма, потом дверь. Пока <code>GET /readyz</code> не ответил 200, сотрудников на экземпляр не пускают. Не готов — останавливают и оставляют предыдущий тег. Миграцию V2 старый код пережил бы: новая колонка пустая. Уже применённый файл не редактируют. Docker на этой машине, чтобы читать проект, не нужен.</p>
+    <p>Автоматические проверки без трёх живых процессов: <a href="../repair-service/src/test/java/ru/clinic/repairs/repair/RepairFlowTest.java">RepairFlowTest</a> проходит путь по HTTP, <a href="../repair-service/src/test/java/ru/clinic/repairs/repair/RepairWorkflowTest.java">RepairWorkflowTest</a> проверяет шаги, <a href="../repair-service/src/test/java/ru/clinic/repairs/repair/NotifyRetryTest.java">NotifyRetryTest</a> — повтор. В <code>common</code> тесты на номер запроса и на разбор <code>traceparent</code>.</p>
+
+    <h2 id="zapusk">Сборка и запуск</h2>
+    <p class="term"><b>Maven</b> — программа, которая скачивает библиотеки и собирает проект. Отдельно её ставить не нужно: в корне лежит скрипт <code>mvnw</code>. Команда <code>./mvnw package</code> на этой машине уже прошла, Java 21 из Homebrew. Тестов 11, падений нет: 5 в <code>common</code>, 6 в <code>repair-service</code>. Готовые программы лежат в <code>gateway/target/gateway.jar</code>, <code>repair-service/target/repair-service.jar</code>, <code>notify-service/target/notify-service.jar</code>.</p>
+    <p>Команда <code>java</code> без настройки на этой машине JDK не находит. Перед <code>./run.sh</code> нужен тот же дом, которым собирали:</p>
+    <pre><code>export JAVA_HOME=/opt/homebrew/opt/openjdk@21
+export PATH="$JAVA_HOME/bin:$PATH"
+./run.sh</code></pre>
+    <p>Сначала <code>./infra-up.sh</code> (Redis, Postgres, Keycloak), затем <code>./run.sh</code> — см. <a href="../README.md">README</a>. Журналы <code>.run/*.log</code>, остановка <code>./stop.sh</code>. Секреты и пароль Postgres по умолчанию — <code>infra/dev-env.sh</code>.</p>
+    <table>
+      <thead>
+        <tr><th>Тема курса</th><th>В этом проекте</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>PostgreSQL</td><td>Postgres в Docker; архивный H2 + ручной импорт</td></tr>
+        <tr><td>Keycloak, JWT</td><td>OAuth Code, Redis, JWT к заявкам и письмам. <a href="0002-tri-raboty-k-sdache.html">Урок 2</a></td></tr>
+        <tr><td>Spring Cloud Gateway и Redis</td><td>Сервлетная дверь + контроллер; Redis для сессии</td></tr>
+        <tr><td>Prometheus, Loki, Tempo</td><td>Prometheus на 9090, Loki на 3100, Tempo на 3200. Grafana на 3000 показывает метрики, журналы и трассы</td></tr>
+        <tr><td>Утилита, которая портит сеть</td><td>Первый вызов письма спит 1500 мс</td></tr>
+      </tbody>
+    </table>
+
+    <h2 id="proverka">Проверь себя</h2>
+    <p>Ответь до того, как смотреть пояснение. У вариантов одинаковая длина нарочно: подсказка не в форме.</p>
+
+    <div class="quiz" data-quiz>
+      <p class="q">Где лежат строки заявок?</p>
+      <div class="quiz-options">
+        <button type="button" class="choice">Только дверь для сотрудника хранит</button>
+        <button type="button" class="choice">Только сервис уведомлений их хранит</button>
+        <button type="button" class="choice" data-ok="1">Только программа заявок их хранит</button>
+        <button type="button" class="choice">Сразу все три программы хранят</button>
+      </div>
+      <p class="why" hidden>База есть у <code>repair-service</code>. Дверь и письма своих таблиц не имеют.</p>
+    </div>
+
+    <div class="quiz" data-quiz>
+      <p class="q">Когда сервис заявок зовёт письма?</p>
+      <div class="quiz-options">
+        <button type="button" class="choice" data-ok="1">После того как статус уже записан</button>
+        <button type="button" class="choice">До того как статус успели записать</button>
+        <button type="button" class="choice">Вместо записи статуса в саму базу</button>
+        <button type="button" class="choice">Одновременно с откатом уже записанного статуса</button>
+      </div>
+      <p class="why" hidden>Сначала <code>transactions.transition</code>, потом <code>notifyClient.send</code>. Письмо снаружи транзакции.</p>
+    </div>
+
+    <div class="quiz" data-quiz>
+      <p class="q">Письмо не ушло. Что с согласованием?</p>
+      <div class="quiz-options">
+        <button type="button" class="choice">Согласование молча откатывается к подана</button>
+        <button type="button" class="choice">Заявка целиком удаляется из базы</button>
+        <button type="button" class="choice">Дверь создаёт эту заявку заново</button>
+        <button type="button" class="choice" data-ok="1">Согласование остаётся, письмо ещё ждёт</button>
+      </div>
+      <p class="why" hidden>Статус остаётся <code>APPROVED</code>, <code>notificationState</code> становится <code>PENDING</code>.</p>
+    </div>
+
+    <div class="quiz" data-quiz>
+      <p class="q">Кто запрещает прыжок из «ждёт» сразу в «готово»?</p>
+      <div class="quiz-options">
+        <button type="button" class="choice">Аннотация на методе контроллера двери</button>
+        <button type="button" class="choice" data-ok="1">Метод check в классе RepairWorkflow</button>
+        <button type="button" class="choice">Таблица open_equipment в файле миграции</button>
+        <button type="button" class="choice">Заголовок traceparent в общем модуле</button>
+      </div>
+      <p class="why" hidden>Дверь правил статуса не знает. Ребро есть только в карте <code>RepairWorkflow</code>.</p>
+    </div>
+
+    <div class="quiz" data-quiz>
+      <p class="q">Зачем Idempotency-Key на создании заявки?</p>
+      <div class="quiz-options">
+        <button type="button" class="choice">Он меняет роль сотрудника тут</button>
+        <button type="button" class="choice">Он отменяет чужую открытую заявку</button>
+        <button type="button" class="choice" data-ok="1">Повтор не создаёт вторую заявку</button>
+        <button type="button" class="choice">Он стирает всю историю статусов</button>
+      </div>
+      <p class="why" hidden>Тот же сотрудник, тот же ключ и тот же текст получают уже созданную строку.</p>
+    </div>
+
+    <div class="quiz" data-quiz>
+      <p class="q">Дверь повторяет вызов, если заявки молчат?</p>
+      <div class="quiz-options">
+        <button type="button" class="choice" data-ok="1">Нет, она только ждёт ответ</button>
+        <button type="button" class="choice">Да, она делает ещё попытку</button>
+        <button type="button" class="choice">Да, но только ошибку 500</button>
+        <button type="button" class="choice">Нет, повтор делает сама база</button>
+      </div>
+      <p class="why" hidden>Повтор есть только у вызова писем. Дверь по таймауту отдаёт 502 и просит проверить, успел ли статус сохраниться.</p>
+    </div>
+
+    <div class="quiz" data-quiz>
+      <p class="q">Статус «Готово». Что с аппаратом?</p>
+      <div class="quiz-options">
+        <button type="button" class="choice">Сессия сотрудника сразу кончается</button>
+        <button type="button" class="choice" data-ok="1">Бронь с оборудования снимается</button>
+        <button type="button" class="choice">Письмо уведомления тогда стирается</button>
+        <button type="button" class="choice">Номер заявки просто обнуляется</button>
+      </div>
+      <p class="why" hidden>Конечный статус удаляет строку из <code>open_equipment</code>. Следующую заявку на этот аппарат уже можно подать.</p>
+    </div>
+
+    <div class="quiz" data-quiz>
+      <p class="q">Мастер вызвал «согласовать». Какой ответ?</p>
+      <div class="quiz-options">
+        <button type="button" class="choice">Дверь сразу отвечает ошибкой 401</button>
+        <button type="button" class="choice">Заявка тихо становится уже согласованной</button>
+        <button type="button" class="choice">База сразу ставит статус готово</button>
+        <button type="button" class="choice" data-ok="1">Сервис заявок отвечает ошибкой 403</button>
+      </div>
+      <p class="why" hidden>Метод смены статуса мастеру открыт, а ребро в <code>APPROVED</code> — нет. Код <code>FORBIDDEN</code>, текст про роль <code>TECHNICIAN</code>.</p>
+    </div>
+
+    <h2 id="vsluh">Своими словами</h2>
+    <p>Закрой шпаргалку и скажи это вслух. Потом открой образец и отметь, какое место пропустил. Образец можно почти дословно, но лучше своими словами: так видно, что осталось чужим.</p>
+    <details class="speech">
+      <summary>Образец на три минуты</summary>
+      <p>Это внутренние заявки на ремонт для сети клиник. Регистратор создаёт, руководитель согласует, мастер двигает статус, администратор отменяет. Три программы Spring Boot. Сотрудник видит только дверь на порту 8080. Дверь держит сессию и CSRF и не содержит правил статуса. Правила в <code>RepairWorkflow</code>, запись в базе в <code>RepairTransactions</code>, и база только у сервиса заявок.</p>
+      <p>Согласование сохраняется до письма. Письмо уходит отдельным вызовом, с ожиданием 800 мс и одной повторной попыткой. Первый вызов специально медленный, второй проходит, опоздавший первый не создаёт второе уведомление. Если письмо умерло, статус <code>APPROVED</code> остаётся, а <code>notificationState</code> становится <code>PENDING</code>.</p>
+      <p>Один номер <code>trace</code> пишется в три журнала. Счётчики лежат на <code>127.0.0.1:9081</code>, без номера заявки. Выпуск описан в <code>Dockerfile</code>: сначала сервис с миграциями, готовность через <code>/readyz</code>, при неудаче оставляем прежний тег.</p>
+    </details>
+
+    <div class="ask">
+      <strong>Дальше</strong>
+      Словарь для повторного чтения — <a href="../reference/glossariy.html">reference/glossariy.html</a>. Если кусок не сложился, спроси в чате: «разбери <code>RepairTransactions.create</code>» или «чем 409 отличается от 422». Я учитель по этому проекту, файл откроем вместе. Когда сможешь своими словами пройти путь заявки и показать класс, это и есть следующий шаг, не новый фреймворк.
+    </div>
+  </main>
+</div>
+<script src="../assets/workflow.js"></script>
+<script src="../assets/quiz.js"></script>
+</body>
+</html>

@@ -1,0 +1,34 @@
+spring:
+  session:
+    store-type: none
+  autoconfigure:
+    exclude:
+      - org.springframework.boot.autoconfigure.data.redis.RedisAutoConfiguration
+      - org.springframework.boot.autoconfigure.data.redis.RedisRepositoriesAutoConfiguration
+  security:
+    oauth2:
+      client:
+        provider:
+          keycloak:
+            authorization-uri: http://127.0.0.1:8083/realms/clinic/protocol/openid-connect/auth
+            token-uri: http://127.0.0.1:8083/realms/clinic/protocol/openid-connect/token
+            jwk-set-uri: http://127.0.0.1:8083/realms/clinic/protocol/openid-connect/certs
+            user-info-uri: http://127.0.0.1:8083/realms/clinic/protocol/openid-connect/userinfo
+            user-name-attribute: preferred_username
+        registration:
+          keycloak:
+            provider: keycloak
+            client-id: clinic-gateway
+            client-secret: clinic-gateway-secret
+            authorization-grant-type: authorization_code
+            redirect-uri: "{baseUrl}/login/oauth2/code/{registrationId}"
+            scope: openid,profile,email
+
+clinic:
+  repair-url: http://127.0.0.1:8081
+  connect-timeout: 500ms
+  read-timeout: 5s
+
+management:
+  server:
+    port: 0

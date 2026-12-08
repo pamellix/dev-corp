@@ -1,0 +1,853 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Стол заявок на ремонт</title>
+  <style>
+    :root {
+      --paper: #f4f0e6;
+      --ink: #1c1915;
+      --accent: #8c3d2c;
+      --muted: #5c564c;
+      --line: #d4cfc4;
+      --card: #faf7f0;
+    }
+    *, *::before, *::after { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      background: var(--paper);
+      color: var(--ink);
+      line-height: 1.5;
+      font-size: 1rem;
+    }
+    .wrap {
+      max-width: 68rem;
+      margin: 0 auto;
+      padding: 1rem 1.25rem 3rem;
+    }
+    h1, h2, h3 { font-weight: 600; line-height: 1.25; }
+    h1 { font-size: 1.5rem; margin: 0 0 0.5rem; }
+    h2 { font-size: 1.2rem; margin: 2rem 0 0.75rem; border-bottom: 1px solid var(--line); padding-bottom: 0.35rem; }
+    h3 { font-size: 1rem; margin: 0 0 0.5rem; }
+    a { color: var(--accent); }
+    .muted { color: var(--muted); font-size: 0.9rem; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <h1>Стол заявок на ремонт</h1>
+      <p class="muted">Шлюз · один экран для всех ролей</p>
+    </header>
+
+    <section id="result-panel" class="result-panel" aria-live="polite" aria-atomic="true" tabindex="-1">
+      <h2>Ответ API</h2>
+      <p id="result-waiting" class="hidden">Ждём ответ…</p>
+      <p id="result-idle" class="muted">Здесь появится результат последнего запроса по вашему действию.</p>
+      <div id="result-body" class="hidden">
+        <p><strong id="result-case"></strong></p>
+        <dl class="meta-dl" id="result-meta"></dl>
+        <pre id="result-json" class="json-pre"></pre>
+      </div>
+    </section>
+
+    <section id="login-section">
+      <h2>Вход</h2>
+      <p class="muted">Пароль вводится только на странице Keycloak. Шлюз хранит сессию в Redis; в браузере остаётся cookie SESSION.</p>
+      <p id="login-error" class="note hidden"></p>
+      <button type="button" id="btn-login-keycloak" class="primary">Войти через Keycloak</button>
+      <p class="muted">Быстрый выбор учётной записи (подсказка логина на форме Keycloak):</p>
+      <div class="btn-row" id="quick-login">
+        <button type="button" data-user="receptionist">Регистратор — receptionist</button>
+        <button type="button" data-user="lead">Руководитель — lead</button>
+        <button type="button" data-user="technician">Мастер — technician</button>
+        <button type="button" data-user="admin">Администратор — admin</button>
+      </div>
+      <p class="muted">Демо-пароли: desk123 / lead123 / tech123 / admin123 (только на Keycloak, не в API шлюза).</p>
+    </section>
+
+    <section id="desk-section" class="hidden">
+      <div class="desk-head">
+        <p id="user-line"></p>
+        <p id="role-hint" class="muted"></p>
+        <button type="button" id="btn-logout">Выйти</button>
+      </div>
+
+      <h2>Создание заявки</h2>
+      <div id="create-area"></div>
+
+      <h2>Список заявок</h2>
+      <button type="button" id="btn-refresh-list">Обновить список</button>
+      <div id="repairs-list" class="repairs-list"></div>
+
+      <h2>Как выглядят отказы</h2>
+      <p class="muted">Каждая кнопка отправляет настоящий запрос к API.</p>
+      <p class="note">Если сервис ремонта не отвечает около 5 секунд, шлюз вернёт 502 — проверьте, не сохранилось ли изменение статуса уже на сервере.</p>
+      <div id="demo-cases" class="demo-grid"></div>
+    </section>
+  </div>
+
+  <style>
+    .hidden { display: none !important; }
+    button, .btn {
+      font: inherit;
+      cursor: pointer;
+      background: var(--card);
+      border: 1px solid var(--line);
+      color: var(--ink);
+      padding: 0.45rem 0.85rem;
+      border-radius: 4px;
+    }
+    button:hover, .btn:hover { border-color: var(--accent); }
+    button.primary, form button[type="submit"] {
+      background: var(--accent);
+      color: #fff;
+      border-color: var(--accent);
+    }
+    .btn-row { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 0.75rem 0; }
+    .stack-form { display: grid; gap: 0.65rem; max-width: 22rem; }
+    .stack-form label { display: grid; gap: 0.25rem; font-size: 0.95rem; }
+    input, textarea {
+      font: inherit;
+      padding: 0.4rem 0.5rem;
+      border: 1px solid var(--line);
+      border-radius: 4px;
+      background: #fff;
+      width: 100%;
+    }
+    textarea { min-height: 3rem; resize: vertical; }
+    .result-panel {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-left: 4px solid var(--accent);
+      padding: 1rem 1.1rem;
+      margin: 1.25rem 0;
+      border-radius: 4px;
+    }
+    .result-panel h2 { margin-top: 0; font-size: 1.05rem; border: none; padding: 0; }
+    .meta-dl { display: grid; grid-template-columns: auto 1fr; gap: 0.25rem 1rem; margin: 0.5rem 0; font-size: 0.95rem; }
+    .meta-dl dt { color: var(--muted); margin: 0; }
+    .meta-dl dd { margin: 0; word-break: break-word; }
+    .json-pre {
+      margin: 0.75rem 0 0;
+      padding: 0.75rem;
+      background: #ebe6dc;
+      border-radius: 4px;
+      overflow: auto;
+      font-size: 0.82rem;
+      max-height: 18rem;
+    }
+    .desk-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem 1.25rem; margin-bottom: 1rem; }
+    #user-line { margin: 0; font-weight: 600; }
+    #role-hint { margin: 0; flex: 1 1 12rem; }
+    .repairs-list { display: grid; gap: 1rem; margin-top: 1rem; }
+    .repair-card {
+      background: var(--card);
+      border: 1px solid var(--line);
+      padding: 1rem;
+      border-radius: 4px;
+    }
+    .repair-card h3 { font-size: 1.05rem; }
+    .repair-meta { font-size: 0.92rem; margin: 0.35rem 0; }
+    .history { font-size: 0.85rem; color: var(--muted); margin: 0.5rem 0; }
+    .history li { margin: 0.15rem 0; }
+    .actions-row { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.5rem; }
+    .demo-grid { display: grid; gap: 0.75rem; }
+    .demo-card {
+      background: var(--card);
+      border: 1px solid var(--line);
+      padding: 0.85rem 1rem;
+      border-radius: 4px;
+    }
+    .demo-card p { margin: 0 0 0.5rem; font-size: 0.95rem; }
+    .note {
+      font-size: 0.9rem;
+      padding: 0.65rem 0.85rem;
+      background: #ebe6dc;
+      border-radius: 4px;
+      margin: 0.5rem 0 1rem;
+    }
+    #btn-refresh-list { margin-top: 0.25rem; }
+    @media (max-width: 480px) {
+      .btn-row button { flex: 1 1 100%; }
+      .desk-head { flex-direction: column; align-items: flex-start; }
+    }
+  </style>
+
+  <script>
+(function () {
+  'use strict';
+
+  var csrf = { headerName: null, parameterName: null, token: null };
+  var currentUser = null;
+  var lastIdempotencyKey = null;
+  var lastCreateBody = null;
+
+  var ACTION_LABELS = {
+    APPROVED: 'Согласовать',
+    REJECTED: 'Отклонить',
+    IN_PROGRESS: 'Взять в работу',
+    DONE: 'Закрыть',
+    CANCELLED: 'Отменить'
+  };
+
+  var ROLE_HINTS = {
+    RECEPTIONIST: 'Роль: регистратор — создаёт заявку, кнопок смены статуса не будет.',
+    LEAD: 'Роль: руководитель — согласует или отклоняет заявки «ждёт решения». Для отклонения нужен комментарий.',
+    TECHNICIAN: 'Роль: мастер — берёт согласованную в работу и закрывает. Согласовать нельзя.',
+    ADMIN: 'Роль: администратор — отменяет ждущую или согласованную. Комментарий обязателен. Согласовать нельзя.'
+  };
+
+  function notifyLine(state) {
+    if (state === 'SENT') return 'Уведомление: письмо принято.';
+    if (state === 'PENDING') return 'Уведомление: согласовано, письмо ещё не ушло.';
+    if (!state) return 'Уведомление: письмо ещё не требовалось.';
+    return 'Уведомление: ' + state;
+  }
+
+  function $(id) { return document.getElementById(id); }
+
+  function showWaiting(on) {
+    $('result-waiting').classList.toggle('hidden', !on);
+    $('result-idle').classList.toggle('hidden', on);
+    if (on) $('result-body').classList.add('hidden');
+  }
+
+  function showResult(caseTitle, res, extra) {
+    showWaiting(false);
+    $('result-body').classList.remove('hidden');
+    $('result-case').textContent = caseTitle || 'Запрос';
+    var dl = $('result-meta');
+    dl.innerHTML = '';
+    function add(k, v) {
+      if (v == null || v === '') return;
+      var dt = document.createElement('dt');
+      dt.textContent = k;
+      var dd = document.createElement('dd');
+      dd.textContent = String(v);
+      dl.appendChild(dt);
+      dl.appendChild(dd);
+    }
+    add('HTTP статус', res.status);
+    if (res.body && typeof res.body === 'object') {
+      if (res.body.error != null) add('Код ошибки', res.body.error);
+      if (res.body.message != null) add('Сообщение', res.body.message);
+      if (res.body.requestId != null) add('requestId', res.body.requestId);
+    }
+    if (res.idempotencyReplayed != null) add('Idempotency-Replayed', res.idempotencyReplayed);
+    if (extra) Object.keys(extra).forEach(function (key) { add(key, extra[key]); });
+    var pretty = res.parseError
+      ? { _parseError: res.parseError, _raw: res.rawText }
+      : (res.body === undefined || res.body === '' ? '(пустое тело)' : res.body);
+    if (Array.isArray(res.multiple)) {
+      pretty = res.multiple.map(function (r, i) {
+        return { index: i + 1, status: r.status, idempotencyReplayed: r.idempotencyReplayed, body: r.body };
+      });
+    }
+    $('result-json').textContent = JSON.stringify(pretty, null, 2);
+    var panel = $('result-panel');
+    panel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
+
+  function showNetworkError(caseTitle, err) {
+    showWaiting(false);
+    $('result-body').classList.remove('hidden');
+    $('result-case').textContent = caseTitle || 'Сеть';
+    $('result-meta').innerHTML = '<dt>Ошибка</dt><dd>' + (err && err.message ? err.message : String(err)) + '</dd>';
+    $('result-json').textContent = '';
+    $('result-panel').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
+
+  async function loadCsrf() {
+    var res = await api('GET', '/api/csrf', { caseTitle: null, silent: true });
+    if (res.ok && res.body) {
+      csrf.headerName = res.body.headerName;
+      csrf.parameterName = res.body.parameterName;
+      csrf.token = res.body.token;
+    }
+    return res;
+  }
+
+  async function api(method, path, options) {
+    options = options || {};
+    var caseTitle = options.caseTitle;
+    var silent = options.silent;
+    var fetchOpts = {
+      method: method,
+      credentials: options.credentials !== undefined ? options.credentials : 'include',
+      headers: Object.assign({}, options.headers || {})
+    };
+    if (options.body !== undefined) {
+      fetchOpts.headers['Content-Type'] = 'application/json';
+      fetchOpts.body = typeof options.body === 'string' ? options.body : JSON.stringify(options.body);
+    }
+    if (options.withCsrf && csrf.headerName && csrf.token) {
+      fetchOpts.headers[csrf.headerName] = csrf.token;
+    }
+    if (!silent && caseTitle) showWaiting(true);
+
+    var out = { status: 0, body: null, ok: false, idempotencyReplayed: null, rawText: '', parseError: null };
+
+    try {
+      var resp = await fetch(path, fetchOpts);
+      out.status = resp.status;
+      out.ok = resp.ok;
+      var replay = resp.headers.get('Idempotency-Replayed');
+      if (replay != null) out.idempotencyReplayed = replay;
+      var text = await resp.text();
+      out.rawText = text;
+      if (text) {
+        try {
+          out.body = JSON.parse(text);
+        } catch (e) {
+          out.parseError = e.message;
+          out.body = text;
+        }
+      } else {
+        out.body = null;
+      }
+      if (!silent && caseTitle) showResult(caseTitle, out, options.resultExtra);
+      return out;
+    } catch (err) {
+      if (!silent && caseTitle) showNetworkError(caseTitle, err);
+      out.networkError = err;
+      return out;
+    }
+  }
+
+  async function apiRaw(method, path, init, caseTitle) {
+    showWaiting(true);
+    try {
+      var resp = await fetch(path, init);
+      var replay = resp.headers.get('Idempotency-Replayed');
+      var text = await resp.text();
+      var body = null;
+      var parseError = null;
+      if (text) {
+        try { body = JSON.parse(text); } catch (e) { parseError = e.message; body = text; }
+      }
+      var out = { status: resp.status, body: body, ok: resp.ok, idempotencyReplayed: replay, rawText: text, parseError: parseError };
+      showResult(caseTitle, out);
+      return out;
+    } catch (err) {
+      showNetworkError(caseTitle, err);
+      return { networkError: err };
+    }
+  }
+
+  function showLogin() {
+    $('login-section').classList.remove('hidden');
+    $('desk-section').classList.add('hidden');
+    currentUser = null;
+  }
+
+  function showDesk() {
+    $('login-section').classList.add('hidden');
+    $('desk-section').classList.remove('hidden');
+    $('user-line').textContent = currentUser
+      ? currentUser.username + ' · ' + currentUser.role
+      : '';
+    $('role-hint').textContent = ROLE_HINTS[currentUser.role] || '';
+    renderCreateArea();
+    renderDemoCases();
+    loadRepairs(false);
+  }
+
+  function renderCreateArea() {
+    var el = $('create-area');
+    el.innerHTML = '';
+    if (!currentUser || currentUser.role !== 'RECEPTIONIST') {
+      el.innerHTML = '<p class="muted">Создать заявку может только регистратор.</p>';
+      return;
+    }
+    el.innerHTML =
+      '<form id="create-form" class="stack-form" style="max-width:28rem">' +
+      '<label>Клиника <input name="clinic" required></label>' +
+      '<label>Оборудование <input name="equipment" required></label>' +
+      '<label>Описание <textarea name="description" required></textarea></label>' +
+      '<label>Место (необязательно) <input name="location"></label>' +
+      '<div class="btn-row">' +
+      '<button type="submit" class="primary">Создать заявку</button>' +
+      '<button type="button" id="btn-replay-idem">Повторить тем же ключом</button>' +
+      '</div></form>';
+    $('create-form').addEventListener('submit', onCreateSubmit);
+    $('btn-replay-idem').addEventListener('click', onReplayIdempotency);
+  }
+
+  async function submitCreate(body, key, caseTitle) {
+    var res = await api('POST', '/api/repairs', {
+      caseTitle: caseTitle || 'Создание заявки',
+      body: body,
+      withCsrf: true,
+      headers: { 'Idempotency-Key': key }
+    });
+    if (res.status === 401) { showLogin(); return res; }
+    lastIdempotencyKey = key;
+    lastCreateBody = Object.assign({}, body);
+    await loadRepairs(true);
+    return res;
+  }
+
+  async function onCreateSubmit(e) {
+    e.preventDefault();
+    var fd = new FormData(e.target);
+    var body = {
+      clinic: fd.get('clinic').trim(),
+      equipment: fd.get('equipment').trim(),
+      description: fd.get('description').trim(),
+      location: (fd.get('location') || '').trim() || null
+    };
+    var key = crypto.randomUUID();
+    await submitCreate(body, key, 'Создание заявки');
+  }
+
+  async function onReplayIdempotency() {
+    if (!lastIdempotencyKey || !lastCreateBody) {
+      showWaiting(false);
+      showResult('Повтор тем же ключом', {
+        status: '—',
+        body: { message: 'Сначала создайте заявку — нет сохранённого ключа и тела.' }
+      });
+      return;
+    }
+    await submitCreate(lastCreateBody, lastIdempotencyKey, 'Повтор с тем же Idempotency-Key');
+  }
+
+  async function loadRepairs(silent) {
+    var res = await api('GET', '/api/repairs', {
+      caseTitle: silent ? null : 'Список заявок',
+      silent: silent
+    });
+    if (res.status === 401) {
+      showLogin();
+      if (!silent) showResult('Список заявок', res);
+      return;
+    }
+    if (!silent) showResult('Список заявок', res);
+    renderRepairsList(Array.isArray(res.body) ? res.body : []);
+  }
+
+  function renderRepairsList(repairs) {
+    var container = $('repairs-list');
+    if (!repairs.length) {
+      container.innerHTML = '<p class="muted">Заявок пока нет.</p>';
+      return;
+    }
+    container.innerHTML = '';
+    repairs.forEach(function (r) {
+      var card = document.createElement('article');
+      card.className = 'repair-card';
+      card.dataset.id = r.id;
+      var hist = (r.history || []).map(function (h) {
+        return '<li>' + (h.at || '') + ' · ' + (h.actor || '') + ': ' +
+          (h.from || '—') + ' → ' + (h.to || '') +
+          (h.comment ? ' («' + h.comment + '»)' : '') + '</li>';
+      }).join('');
+      var actions = r.allowedActions || [];
+      var actionsHtml = '';
+      if (!actions.length) {
+        actionsHtml = '<p class="muted">Этой роли сейчас нечего менять.</p>';
+      } else {
+        actionsHtml = '<div class="actions-row">';
+        actions.forEach(function (code) {
+          var label = ACTION_LABELS[code] || code;
+          actionsHtml += '<button type="button" class="transition-btn" data-to="' + code + '">' + label + '</button>';
+        });
+        actionsHtml += '</div>';
+      }
+      card.innerHTML =
+        '<h3>№ ' + escapeHtml(r.number) + ' · ' + escapeHtml(r.statusTitle || r.status) + '</h3>' +
+        '<p class="repair-meta"><strong>Клиника:</strong> ' + escapeHtml(r.clinic) + '</p>' +
+        '<p class="repair-meta"><strong>Оборудование:</strong> ' + escapeHtml(r.equipment) + '</p>' +
+        '<p class="repair-meta"><strong>Место:</strong> ' + escapeHtml(r.location || '—') + '</p>' +
+        '<p class="repair-meta"><strong>Описание:</strong> ' + escapeHtml(r.description) + '</p>' +
+        '<p class="repair-meta">' + escapeHtml(notifyLine(r.notificationState)) + '</p>' +
+        (r.decisionComment
+          ? '<p class="repair-meta"><strong>Комментарий решения:</strong> ' + escapeHtml(r.decisionComment) + '</p>'
+          : '') +
+        '<label>Комментарий к переходу <input type="text" class="comment-input" placeholder="Можно оставить пустым"></label>' +
+        actionsHtml +
+        '<ul class="history">' + (hist ? hist : '<li>История пуста</li>') + '</ul>';
+      container.appendChild(card);
+      card.querySelectorAll('.transition-btn').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          var commentEl = card.querySelector('.comment-input');
+          var raw = commentEl ? commentEl.value : '';
+          var comment = raw.trim() === '' ? null : raw.trim();
+          postTransition(r.id, btn.getAttribute('data-to'), comment);
+        });
+      });
+    });
+  }
+
+  function escapeHtml(s) {
+    if (s == null) return '';
+    return String(s)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  async function postTransition(id, to, comment) {
+    var res = await api('POST', '/api/repairs/' + id + '/transitions', {
+      caseTitle: 'Переход · ' + (ACTION_LABELS[to] || to),
+      body: { to: to, comment: comment },
+      withCsrf: true
+    });
+    if (res.status === 401) { showLogin(); return; }
+    await loadRepairs(true);
+  }
+
+  function loginUrl(loginHint) {
+    var url = '/oauth2/authorization/keycloak';
+    if (loginHint) url += '?login_hint=' + encodeURIComponent(loginHint);
+    return url;
+  }
+
+  function startLogin(loginHint) {
+    window.location.href = loginUrl(loginHint);
+  }
+
+  async function doLogout() {
+    var res = await api('POST', '/api/logout', { caseTitle: 'Выход', withCsrf: true });
+    await loadCsrf();
+    showLogin();
+    return res;
+  }
+
+  async function findSubmittedRepair() {
+    var res = await api('GET', '/api/repairs', { silent: true, caseTitle: null });
+    if (!Array.isArray(res.body)) return null;
+    return res.body.find(function (r) { return r.status === 'SUBMITTED'; }) || null;
+  }
+
+  function renderDemoCases() {
+    var root = $('demo-cases');
+    var cases = [
+      {
+        title: '1. Вход через Keycloak',
+        when: 'Пароль проверяет Keycloak; шлюз не принимает POST /api/login.',
+        run: demoWrongPassword
+      },
+      {
+        title: '2. Список без входа',
+        when: 'Когда запрашивают список без cookie сессии.',
+        run: demoListNoAuth
+      },
+      {
+        title: '3. Создать без CSRF',
+        when: 'Когда POST /api/repairs без заголовка CSRF (нужен вход регистратора).',
+        run: demoNoCsrf
+      },
+      {
+        title: '4. Без ключа повтора',
+        when: 'Без заголовка Idempotency-Key: регистратор — 400, другие роли — 403.',
+        run: demoNoIdempotencyKey
+      },
+      {
+        title: '5. Ключ не UUID',
+        when: 'Idempotency-Key «not-a-uuid» — та же логика по ролям.',
+        run: demoBadUuidKey
+      },
+      {
+        title: '6. Пустые поля',
+        when: 'Пустые clinic, equipment, description в теле создания.',
+        run: demoEmptyFields
+      },
+      {
+        title: '7. Занятый аппарат',
+        when: 'Два создания с разными ключами и одинаковым телом — второй 409 EQUIPMENT_BUSY.',
+        run: demoEquipmentBusy
+      },
+      {
+        title: '8. Тот же ключ, другой текст',
+        when: 'Один Idempotency-Key, разное описание — 422 IDEMPOTENCY_MISMATCH.',
+        run: demoIdempotencyMismatch
+      },
+      {
+        title: '9. Чужая заявка',
+        when: 'GET несуществующего id — 404.',
+        run: demoForeignRepair
+      },
+      {
+        title: '10. Прыжок в готово',
+        when: 'Переход SUBMITTED → DONE: у руководителя 409 ILLEGAL_TRANSITION, у других 403 или 409.',
+        run: demoJumpToDone
+      },
+      {
+        title: '11. Отклонить без комментария',
+        when: 'REJECTED с comment null на заявке «ждёт решения».',
+        run: demoRejectNoComment
+      },
+      {
+        title: '12. Два согласования сразу',
+        when: 'Два параллельных APPROVED на одну SUBMITTED заявку.',
+        run: demoDoubleApprove
+      }
+    ];
+    root.innerHTML = '';
+    cases.forEach(function (c) {
+      var div = document.createElement('div');
+      div.className = 'demo-card';
+      div.innerHTML =
+        '<h3>' + c.title + '</h3>' +
+        '<p><em>Когда это бывает:</em> ' + c.when + '</p>' +
+        '<button type="button">Отправить запрос</button>';
+      div.querySelector('button').addEventListener('click', function () { c.run(c.title); });
+      root.appendChild(div);
+    });
+  }
+
+  async function demoWrongPassword(title) {
+    showWaiting(false);
+    showResult(title, {
+      status: '—',
+      body: {
+        message: 'Откройте «Войти через Keycloak» и введите неверный пароль на форме Keycloak. Шлюз не принимает пароль в теле запроса.'
+      }
+    });
+  }
+
+  async function demoListNoAuth(title) {
+    await api('GET', '/api/repairs', { caseTitle: title, credentials: 'omit' });
+  }
+
+  async function demoNoCsrf(title) {
+    var body = {
+      clinic: 'Демо',
+      equipment: 'Без-CSRF-' + Date.now(),
+      description: 'Проверка CSRF',
+      location: null
+    };
+    await apiRaw('POST', '/api/repairs', {
+      method: 'POST',
+      credentials: 'include',
+      headers: {
+        'Content-Type': 'application/json',
+        'Idempotency-Key': crypto.randomUUID()
+      },
+      body: JSON.stringify(body)
+    }, title);
+    if (currentUser && currentUser.role === 'RECEPTIONIST') await loadRepairs(true);
+  }
+
+  async function demoNoIdempotencyKey(title) {
+    var body = {
+      clinic: 'Учебный',
+      equipment: 'Без-ключа-' + Date.now(),
+      description: 'Нет Idempotency-Key',
+      location: null
+    };
+    await apiRaw('POST', '/api/repairs', {
+      method: 'POST',
+      credentials: 'include',
+      headers: Object.assign({ 'Content-Type': 'application/json' },
+        csrf.headerName && csrf.token ? { [csrf.headerName]: csrf.token } : {}),
+      body: JSON.stringify(body)
+    }, title);
+    await loadRepairs(true);
+  }
+
+  async function demoBadUuidKey(title) {
+    var body = {
+      clinic: 'Учебный',
+      equipment: 'Плохой-ключ-' + Date.now(),
+      description: 'Ключ не UUID',
+      location: null
+    };
+    await apiRaw('POST', '/api/repairs', {
+      method: 'POST',
+      credentials: 'include',
+      headers: Object.assign({
+        'Content-Type': 'application/json',
+        'Idempotency-Key': 'not-a-uuid'
+      }, csrf.headerName && csrf.token ? { [csrf.headerName]: csrf.token } : {}),
+      body: JSON.stringify(body)
+    }, title);
+    await loadRepairs(true);
+  }
+
+  async function demoEmptyFields(title) {
+    var res = await api('POST', '/api/repairs', {
+      caseTitle: title,
+      body: { clinic: '', equipment: '', description: '', location: '' },
+      withCsrf: true,
+      headers: { 'Idempotency-Key': crypto.randomUUID() }
+    });
+    await loadRepairs(true);
+    return res;
+  }
+
+  async function demoEquipmentBusy(title) {
+    var body = {
+      clinic: 'Учебный филиал',
+      equipment: 'Демо-лампа',
+      description: 'Не горит',
+      location: 'Холл'
+    };
+    var r1 = await api('POST', '/api/repairs', {
+      caseTitle: null,
+      silent: true,
+      body: body,
+      withCsrf: true,
+      headers: { 'Idempotency-Key': crypto.randomUUID() }
+    });
+    var r2 = await api('POST', '/api/repairs', {
+      caseTitle: null,
+      silent: true,
+      body: body,
+      withCsrf: true,
+      headers: { 'Idempotency-Key': crypto.randomUUID() }
+    });
+    showWaiting(false);
+    showResult(title, {
+      status: r2.status,
+      body: r2.body,
+      idempotencyReplayed: r2.idempotencyReplayed,
+      multiple: [r1, r2]
+    });
+    await loadRepairs(true);
+  }
+
+  async function demoIdempotencyMismatch(title) {
+    var key = crypto.randomUUID();
+    var r1 = await api('POST', '/api/repairs', {
+      caseTitle: null,
+      silent: true,
+      body: {
+        clinic: 'Учебный филиал',
+        equipment: 'Демо-ключ',
+        description: 'Первый текст',
+        location: null
+      },
+      withCsrf: true,
+      headers: { 'Idempotency-Key': key }
+    });
+    var r2 = await api('POST', '/api/repairs', {
+      caseTitle: null,
+      silent: true,
+      body: {
+        clinic: 'Учебный филиал',
+        equipment: 'Демо-ключ',
+        description: 'Другой текст',
+        location: null
+      },
+      withCsrf: true,
+      headers: { 'Idempotency-Key': key }
+    });
+    showWaiting(false);
+    showResult(title, {
+      status: r2.status,
+      body: r2.body,
+      multiple: [r1, r2]
+    });
+    await loadRepairs(true);
+  }
+
+  async function demoForeignRepair(title) {
+    await api('GET', '/api/repairs/00000000-0000-0000-0000-000000000099', { caseTitle: title });
+  }
+
+  async function transitionCase(title, to) {
+    var repair = await findSubmittedRepair();
+    if (!repair) {
+      showWaiting(false);
+      showResult(title, {
+        status: '—',
+        body: {
+          message: 'Запрос не отправлен: нет заявки в статусе SUBMITTED (ждёт решения).'
+        }
+      });
+      return;
+    }
+    var res = await api('POST', '/api/repairs/' + repair.id + '/transitions', {
+      caseTitle: title,
+      body: { to: to, comment: null },
+      withCsrf: true
+    });
+    await loadRepairs(true);
+    return res;
+  }
+
+  async function demoJumpToDone(title) {
+    await transitionCase(title, 'DONE');
+  }
+
+  async function demoRejectNoComment(title) {
+    await transitionCase(title, 'REJECTED');
+  }
+
+  async function demoDoubleApprove(title) {
+    var repair = await findSubmittedRepair();
+    if (!repair) {
+      showWaiting(false);
+      showResult(title, {
+        status: '—',
+        body: {
+          message: 'Запрос не отправлен: нет заявки в статусе SUBMITTED.'
+        }
+      });
+      return;
+    }
+    showWaiting(true);
+    var path = '/api/repairs/' + repair.id + '/transitions';
+    var body = JSON.stringify({ to: 'APPROVED', comment: null });
+    var headers = { 'Content-Type': 'application/json' };
+    if (csrf.headerName && csrf.token) headers[csrf.headerName] = csrf.token;
+
+    async function one() {
+      var resp = await fetch(path, { method: 'POST', credentials: 'include', headers: headers, body: body });
+      var text = await resp.text();
+      var parsed = null;
+      try { parsed = text ? JSON.parse(text) : null; } catch (e) { parsed = text; }
+      return {
+        status: resp.status,
+        body: parsed,
+        idempotencyReplayed: resp.headers.get('Idempotency-Replayed')
+      };
+    }
+
+    var results = await Promise.all([one(), one()]);
+    showWaiting(false);
+    showResult(title, {
+      status: results[1].status,
+      body: results[1].body,
+      multiple: results
+    });
+    await loadRepairs(true);
+  }
+
+  $('btn-login-keycloak').addEventListener('click', function () { startLogin(null); });
+
+  $('quick-login').addEventListener('click', function (e) {
+    var btn = e.target.closest('button[data-user]');
+    if (!btn) return;
+    startLogin(btn.getAttribute('data-user'));
+  });
+
+  $('btn-logout').addEventListener('click', function () { doLogout(); });
+  $('btn-refresh-list').addEventListener('click', function () { loadRepairs(false); });
+
+  (async function init() {
+    var params = new URLSearchParams(window.location.search);
+    if (params.get('login') === 'no_roles') {
+      $('login-error').textContent = 'В токене нет роли clinic — вход отменён.';
+      $('login-error').classList.remove('hidden');
+      window.history.replaceState({}, '', '/');
+    }
+    await loadCsrf();
+    var me = await api('GET', '/api/me', { silent: true, caseTitle: null });
+    if (me.status === 200 && me.body) {
+      currentUser = { username: me.body.username, role: me.body.role };
+      showDesk();
+    } else {
+      showLogin();
+    }
+  })();
+})();
+  </script>
+</body>
+</html>

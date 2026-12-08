@@ -8,22 +8,33 @@ spring:
     open-in-view: false
     hibernate:
       ddl-auto: validate
-    properties:
-      hibernate:
-        type:
-          preferred_uuid_jdbc_type: VARCHAR
   flyway:
     enabled: true
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          audiences: repair-service
+      client:
+        provider:
+          keycloak:
+            token-uri: http://127.0.0.1:8083/realms/clinic/protocol/openid-connect/token
+        registration:
+          clinic-notify:
+            provider: keycloak
+            client-id: clinic-notify
+            client-secret: clinic-notify-secret
+            authorization-grant-type: client_credentials
+            scope: openid
 
 clinic:
-  service-token: repair-demo-token
   notify-url: http://127.0.0.1:9
-  notify-token: notify-demo-token
   connect-timeout: 200ms
   read-timeout: 200ms
   retry-budget: 1s
   retry-wait: 10ms
   seed: false
+  otlp-traces-endpoint: ""
 
 management:
   server:

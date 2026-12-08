@@ -7,6 +7,9 @@ import jakarta.servlet.ServletRequest;
 import jakarta.servlet.ServletResponse;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import io.opentelemetry.api.trace.Span;
+import io.opentelemetry.api.trace.StatusCode;
+import io.opentelemetry.context.Scope;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
@@ -31,11 +34,14 @@ public final class RequestCorrelationFilter implements Filter {
 
         String requestId = RequestIds.normalize(Collections.list(request.getHeaders(RequestIds.HEADER)));
         TraceContext.Parsed incoming = TraceContext.parse(request.getHeader(TraceContext.HEADER));
-        String traceId = incoming == null ? TraceContext.newTraceId() : incoming.traceId();
+        boolean probe = isProbe(request);
+        Span span = probe ? null : serverSpan(request, incoming);
+        String traceId = idOrNewTrace(span, incoming);
+        String spanId = idOrNewSpan(span);
         String parentSpanId = incoming == null ? "" : incoming.spanId();
-        String spanId = TraceContext.newSpanId();
 
         Map<String, String> previous = MDC.getCopyOfContextMap();
+        Scope scope = span == null ? null : span.makeCurrent();
         try {
             MDC.put("requestId", requestId);
             MDC.put("traceId", traceId);
@@ -46,9 +52,21 @@ public final class RequestCorrelationFilter implements Filter {
             response.setHeader(RequestIds.HEADER, requestId);
             response.setHeader(TraceContext.HEADER, TraceContext.format(traceId, spanId));
             chain.doFilter(request, response);
+        } catch (IOException | ServletException | RuntimeException ex) {
+            markError(span, ex);
+            throw ex;
         } finally {
-            if (!isProbe(request)) {
+            if (!probe) {
                 log.info("{} {} -> {}", request.getMethod(), request.getRequestURI(), response.getStatus());
+            }
+            if (span != null) {
+                span.setAttribute("http.response.status_code", (long) response.getStatus());
+            }
+            if (scope != null) {
+                scope.close();
+            }
+            if (span != null) {
+                span.end();
             }
             if (previous == null) {
                 MDC.clear();
@@ -56,6 +74,36 @@ public final class RequestCorrelationFilter implements Filter {
                 MDC.setContextMap(previous);
             }
         }
+    }
+
+    private static Span serverSpan(HttpServletRequest request, TraceContext.Parsed incoming) {
+        try {
+            return TraceExport.startServer(request.getMethod() + " " + request.getRequestURI(), incoming);
+        } catch (RuntimeException ex) {
+            return null;
+        }
+    }
+
+    private static String idOrNewTrace(Span span, TraceContext.Parsed incoming) {
+        if (span != null && span.getSpanContext().isValid()) {
+            return span.getSpanContext().getTraceId();
+        }
+        return incoming == null ? TraceContext.newTraceId() : incoming.traceId();
+    }
+
+    private static String idOrNewSpan(Span span) {
+        if (span != null && span.getSpanContext().isValid()) {
+            return span.getSpanContext().getSpanId();
+        }
+        return TraceContext.newSpanId();
+    }
+
+    private static void markError(Span span, Exception ex) {
+        if (span == null) {
+            return;
+        }
+        span.recordException(ex);
+        span.setStatus(StatusCode.ERROR);
     }
 
     private static boolean isProbe(HttpServletRequest request) {

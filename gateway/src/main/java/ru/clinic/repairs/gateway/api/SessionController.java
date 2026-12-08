@@ -1,34 +1,25 @@
 package ru.clinic.repairs.gateway.api;
 
-import jakarta.servlet.http.HttpServletRequest;
-import jakarta.servlet.http.HttpSession;
-import jakarta.validation.Valid;
-import jakarta.validation.constraints.NotBlank;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.redis.connection.RedisConnectionFactory;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.authentication.AuthenticationManager;
-import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
-import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.core.GrantedAuthority;
-import org.springframework.security.core.context.SecurityContext;
-import org.springframework.security.core.context.SecurityContextHolder;
-import org.slf4j.MDC;
-import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
-import org.springframework.security.web.csrf.CsrfToken;
+import org.springframework.security.oauth2.core.oidc.user.OidcUser;
 import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.security.web.csrf.CsrfToken;
 
 import java.util.Map;
+import java.util.Optional;
 
 @RestController
 public class SessionController {
 
-    private final AuthenticationManager authenticationManager;
+    private final Optional<RedisConnectionFactory> redis;
 
-    public SessionController(AuthenticationManager authenticationManager) {
-        this.authenticationManager = authenticationManager;
+    public SessionController(@Autowired(required = false) RedisConnectionFactory redis) {
+        this.redis = Optional.ofNullable(redis);
     }
 
     @GetMapping("/api/csrf")
@@ -39,40 +30,15 @@ public class SessionController {
                 "token", token.getToken());
     }
 
-    @PostMapping("/api/login")
-    public ResponseEntity<Map<String, String>> login(@Valid @RequestBody LoginRequest body, HttpServletRequest request) {
-        try {
-            Authentication authentication = authenticationManager.authenticate(
-                    new UsernamePasswordAuthenticationToken(body.username(), body.password()));
-            SecurityContext context = SecurityContextHolder.createEmptyContext();
-            context.setAuthentication(authentication);
-            SecurityContextHolder.setContext(context);
-            HttpSession session = request.getSession(true);
-            session.setAttribute(HttpSessionSecurityContextRepository.SPRING_SECURITY_CONTEXT_KEY, context);
-            request.changeSessionId();
-            return ResponseEntity.ok(Map.of("username", authentication.getName(), "role", role(authentication)));
-        } catch (AuthenticationException ex) {
-            String requestId = MDC.get("requestId");
-            return ResponseEntity.status(401).body(Map.of(
-                    "error", "UNAUTHORIZED",
-                    "message", "Неверное имя или пароль",
-                    "requestId", requestId == null ? "" : requestId));
-        }
-    }
-
-    @PostMapping("/api/logout")
-    public ResponseEntity<Void> logout(HttpServletRequest request) {
-        SecurityContextHolder.clearContext();
-        HttpSession session = request.getSession(false);
-        if (session != null) {
-            session.invalidate();
-        }
-        return ResponseEntity.noContent().build();
-    }
-
     @GetMapping("/api/me")
     public Map<String, String> me(Authentication authentication) {
-        return Map.of("username", authentication.getName(), "role", role(authentication));
+        String username = authentication.getName();
+        if (authentication.getPrincipal() instanceof OidcUser oidc
+                && oidc.getPreferredUsername() != null
+                && !oidc.getPreferredUsername().isBlank()) {
+            username = oidc.getPreferredUsername();
+        }
+        return Map.of("username", username, "role", role(authentication));
     }
 
     @GetMapping("/livez")
@@ -81,8 +47,19 @@ public class SessionController {
     }
 
     @GetMapping("/readyz")
-    public Map<String, String> readyz() {
-        return Map.of("status", "ready");
+    public ResponseEntity<Map<String, String>> readyz() {
+        if (redis.isEmpty()) {
+            return ResponseEntity.ok(Map.of("status", "ready"));
+        }
+        try {
+            String pong = redis.get().getConnection().ping();
+            if (pong != null && pong.equalsIgnoreCase("PONG")) {
+                return ResponseEntity.ok(Map.of("status", "ready"));
+            }
+        } catch (RuntimeException ignored) {
+            // fall through
+        }
+        return ResponseEntity.status(503).body(Map.of("status", "not_ready"));
     }
 
     private static String role(Authentication authentication) {
@@ -90,10 +67,10 @@ public class SessionController {
                 .map(GrantedAuthority::getAuthority)
                 .filter(authority -> authority.startsWith("ROLE_"))
                 .map(authority -> authority.substring("ROLE_".length()))
+                .filter(role -> !role.startsWith("default-roles-"))
+                .filter(role -> !role.equalsIgnoreCase("offline_access"))
+                .filter(role -> !role.equalsIgnoreCase("uma_authorization"))
                 .findFirst()
                 .orElse("");
-    }
-
-    public record LoginRequest(@NotBlank String username, @NotBlank String password) {
     }
 }
