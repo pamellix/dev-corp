@@ -29,7 +29,7 @@
     <h2 id="sistema">Система</h2>
     <dl class="gloss">
       <dt>Дверь (gateway)</dt>
-      <dd>Программа на порту 8080. Проверяет вход и CSRF, пересылает четыре адреса сервису заявок. Правил статуса и таблиц не имеет.
+      <dd>WebFlux Spring Cloud Gateway на порту <strong>8088</strong>. OAuth, Redis, CSRF; к заявкам — маршрут <code>/api/repairs/**</code> с <code>TokenRelay=</code>. Правил статуса нет.
         <div class="avoid">Не путать с базой и с Spring Cloud Gateway: здесь обычный контроллер.</div>
       </dd>
       <dt>Сервис заявок</dt>
@@ -41,7 +41,7 @@
       <dt>common</dt>
       <dd>Библиотека без своего порта: номер запроса, <code>traceparent</code>, общий вид JSON-ошибки.</dd>
       <dt>Порт</dt>
-      <dd>Номер, по которому программа слушает на этом компьютере. 8080 дверь, 8081 заявки, 8082 письма. 9080–9082 — служебные счётчики, только <code>127.0.0.1</code>.</dd>
+      <dd>8088 дверь, 8081 заявки, 8082 письма, 8085 Keycloak. 9088/9081/9082 — служебные Prometheus, только <code>127.0.0.1</code>.</dd>
       <dt>127.0.0.1</dt>
       <dd>Адрес «только этот компьютер». Запрос из другой машины сюда не придёт.</dd>
       <dt>HTTP-метод</dt>
@@ -73,7 +73,7 @@
       <dt>Bearer JWT</dt>
       <dd>Подписанный пропуск Keycloak в <code>Authorization: Bearer</code>. К заявкам — user token (audience <code>repair-service</code>). К письмам — client credentials <code>clinic-notify</code>.</dd>
       <dt>Keycloak</dt>
-      <dd>Бюро на <code>:8083</code>, realm <code>clinic</code>. Пароль сотрудника только на форме Keycloak.</dd>
+      <dd>Бюро на <code>:8085</code>, realm <code>clinic</code>. Пароль сотрудника — из gitignored <code>.env</code> (<code>CLINIC_DEMO_USER_PASSWORD</code>), ввод на форме Keycloak.</dd>
       <dt>Client credentials</dt>
       <dd>Машинный grant для вызова notify без пароля человека; роль <code>NOTIFY_CALLER</code>.</dd>
     </dl>
@@ -115,7 +115,7 @@
         <div class="avoid">Не «запрет открыть заявку двоим».</div>
       </dd>
       <dt>notificationState</dt>
-      <dd><code>SENT</code>, если письмо приняли, <code>PENDING</code>, если нет. На статус согласования не влияет.</dd>
+      <dd>После <code>APPROVED</code> сразу <code>PENDING</code>; фоновый <code>NotificationDeliveryRelay</code> шлёт HTTP-письмо → <code>SENT</code>. На статус согласования не влияет.</dd>
       <dt>История</dt>
       <dd>Таблица <code>repair_history</code>: из какого статуса, в какой, кто, комментарий, когда. Строки не переписывают, только добавляют.</dd>
     </dl>
@@ -123,7 +123,7 @@
     <h2 id="sboy">Сбой и журнал</h2>
     <dl class="gloss">
       <dt>Таймаут</dt>
-      <dd>Сколько ждать. Письмо: соединиться 400 мс, читать 800 мс. Дверь ждёт заявки 5 с и не повторяет.</dd>
+      <dd>Сколько ждать. Письмо: 400/800 мс + retry в relay. Дверь (SCG) — ответ заявок до 4 с, без повтора.</dd>
       <dt>Повтор (retry)</dt>
       <dd>Ещё одна попытка. Только у вызова письма, всего две попытки, пауза 120 мс, общий бюджет 2,5 с. Повторяют обрыв и 429, 502, 503, 504. Не повторяют 500 и обычные ошибки клиента.</dd>
       <dt>first-delay</dt>

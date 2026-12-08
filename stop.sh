@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Stops only clinic Java apps from .run/*.pid — does not stop docker or other stacks.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 for name in gateway repair notify; do

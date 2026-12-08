@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Собрать три сервиса, показать их журналы в этом терминале.
-# Ctrl+C останавливает все три. Закрытие окна терминала тоже.
+# Ctrl+C останавливает только Java-процессы (не docker).
 set -euo pipefail
 set -m
 ROOT="$(cd "$(dirname "$0")" && pwd)"
@@ -59,7 +59,7 @@ if ! redis-cli -h "$CLINIC_REDIS_HOST" -p "$CLINIC_REDIS_PORT" ping 2>/dev/null 
 fi
 
 if ! docker compose -f "$ROOT/docker-compose.lab9.yml" exec -T postgres pg_isready -U clinic -d clinic -q 2>/dev/null; then
-  echo "Postgres недоступен (127.0.0.1:5432, user clinic, password из CLINIC_DB_PASSWORD) — сначала ./infra-up.sh" >&2
+  echo "Postgres недоступен (127.0.0.1:5432) — сначала ./infra-up.sh" >&2
   exit 1
 fi
 
@@ -78,20 +78,18 @@ wait_url() {
     sleep 1
   done
   echo "не дождались $url" >&2
-  echo "последние строки журналов:" >&2
   tail -n 30 "$ROOT/.run/notify.log" "$ROOT/.run/repair.log" "$ROOT/.run/gateway.log" >&2 || true
   exit 1
 }
 
 wait_url http://127.0.0.1:8082/livez
 wait_url http://127.0.0.1:8081/readyz
-wait_url http://127.0.0.1:8080/livez
+wait_url http://127.0.0.1:8088/livez
 
 cat <<EOF
 Система запущена.
-Дверь: http://127.0.0.1:8080 | Keycloak: http://127.0.0.1:8083 | Postgres: clinic@127.0.0.1:5432 (пароль CLINIC_DB_PASSWORD, dev-default clinic)
-Вход Keycloak: receptionist/desk123, lead/lead123, technician/tech123, admin/admin123
-Журналы: .run/notify.log, .run/repair.log, .run/gateway.log | Ctrl+C останавливает все три.
+Дверь: http://127.0.0.1:8088 | Keycloak: http://127.0.0.1:8085/realms/clinic | Prometheus mgmt scrape gateway :9088
+Журналы: .run/*.log | Ctrl+C останавливает три Java-сервиса, docker не трогает.
 EOF
 
 tail -n 20 -F "$ROOT/.run/notify.log" "$ROOT/.run/repair.log" "$ROOT/.run/gateway.log"

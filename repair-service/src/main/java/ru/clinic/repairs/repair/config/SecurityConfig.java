@@ -24,7 +24,7 @@ import ru.clinic.repairs.common.SecurityResponses;
 
 @Configuration
 @EnableMethodSecurity
-@EnableConfigurationProperties(RepairProperties.class)
+@EnableConfigurationProperties({RepairProperties.class, ResilienceProperties.class})
 public class SecurityConfig {
 
     @Bean

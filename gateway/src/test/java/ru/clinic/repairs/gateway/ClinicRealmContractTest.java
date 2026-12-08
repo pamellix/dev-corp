@@ -19,9 +19,11 @@ class ClinicRealmContractTest {
         assertThat(body).contains("${CLINIC_GATEWAY_CLIENT_SECRET}");
         assertThat(body).contains("${CLINIC_NOTIFY_CLIENT_SECRET}");
         assertThat(body).doesNotContain("clinic-gateway-secret");
+        assertThat(body).contains("\"clientAuthenticatorType\": \"client-secret\"");
         assertThat(body).contains("\"standardFlowEnabled\": true");
         assertThat(body).contains("\"directAccessGrantsEnabled\": false");
-        assertThat(body).contains("http://127.0.0.1:8080/login/oauth2/code/keycloak");
+        assertThat(body).contains("${CLINIC_DEMO_USER_PASSWORD}");
+        assertThat(body).contains("http://127.0.0.1:8088/login/oauth2/code/keycloak");
         assertThat(body).doesNotContain(":18080");
         assertThat(body).contains("\"clientId\": \"clinic-notify\"");
         assertThat(body).contains("\"serviceAccountsEnabled\": true");

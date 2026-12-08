@@ -39,9 +39,9 @@ class RepairFlowTest {
     void requestMovesThroughRolesAndKeepsOneOpenSlot() {
         when(notifyClient.send(any(), anyString())).thenReturn(NotifyOutcome.ok());
         Integer migrations = jdbc.queryForObject(
-                "SELECT COUNT(*) FROM \"flyway_schema_history\" WHERE \"version\" IN ('1','2','3') AND \"success\" = TRUE",
+                "SELECT COUNT(*) FROM \"flyway_schema_history\" WHERE \"version\" IN ('1','2','3','4') AND \"success\" = TRUE",
                 Integer.class);
-        assertEquals(3, migrations);
+        assertEquals(4, migrations);
 
         RestClient client = RestClient.builder().baseUrl("http://127.0.0.1:" + port).build();
         var anonymous = client.get().uri("/api/repairs").exchange((request, response) -> response.getStatusCode().value());
@@ -114,7 +114,7 @@ class RepairFlowTest {
                         new String(response.getBody().readAllBytes())));
         assertEquals(200, approved.status());
         assertEquals("APPROVED", JsonPath.read(approved.body(), "$.status"));
-        assertEquals("SENT", JsonPath.read(approved.body(), "$.notificationState"));
+        assertEquals("PENDING", JsonPath.read(approved.body(), "$.notificationState"));
 
         var started = client.post().uri("/api/repairs/" + id + "/transitions")
                 .headers(headers -> actor(headers, "technician", "TECHNICIAN", null))

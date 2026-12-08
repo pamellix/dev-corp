@@ -1,24 +1,22 @@
 package ru.clinic.repairs.gateway.config;
 
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.boot.context.properties.EnableConfigurationProperties;
-import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpMethod;
-import org.springframework.http.client.SimpleClientHttpRequestFactory;
-import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
-import org.springframework.security.config.annotation.web.builders.HttpSecurity;
-import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
+import org.springframework.http.HttpStatus;
+import org.springframework.security.config.web.server.ServerHttpSecurity;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
-import org.springframework.security.oauth2.client.OAuth2AuthorizedClientManager;
-import org.springframework.security.oauth2.client.web.OAuth2AuthorizationRequestResolver;
+import org.springframework.security.oauth2.client.userinfo.ReactiveOAuth2UserService;
+import org.springframework.security.oauth2.client.web.server.WebSessionServerOAuth2AuthorizedClientRepository;
+import org.springframework.security.oauth2.client.web.server.ServerOAuth2AuthorizedClientRepository;
+import org.springframework.security.oauth2.client.web.server.ServerOAuth2AuthorizationRequestResolver;
+import org.springframework.security.web.server.util.matcher.ServerWebExchangeMatcher;
+import org.springframework.security.oauth2.client.oidc.userinfo.OidcReactiveOAuth2UserService;
 import org.springframework.security.oauth2.client.oidc.userinfo.OidcUserRequest;
-import org.springframework.security.oauth2.client.oidc.userinfo.OidcUserService;
-import org.springframework.security.oauth2.client.userinfo.OAuth2UserService;
 import org.springframework.security.oauth2.core.OAuth2AccessToken;
 import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
 import org.springframework.security.oauth2.core.oidc.user.DefaultOidcUser;
@@ -26,101 +24,51 @@ import org.springframework.security.oauth2.core.oidc.user.OidcUser;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.jwt.JwtException;
-import org.springframework.security.web.SecurityFilterChain;
-import org.springframework.security.web.authentication.LoginUrlAuthenticationEntryPoint;
-import org.springframework.security.web.authentication.SimpleUrlAuthenticationSuccessHandler;
-import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
-import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
-import org.springframework.web.client.RestClient;
-import ru.clinic.repairs.common.CorrelationInterceptor;
-import ru.clinic.repairs.common.RequestCorrelationFilter;
-import ru.clinic.repairs.common.TraceExport;
-import ru.clinic.repairs.common.SecurityResponses;
+import org.springframework.security.web.server.SecurityWebFilterChain;
+import org.springframework.security.web.server.authentication.RedirectServerAuthenticationSuccessHandler;
+import org.springframework.security.web.server.csrf.CookieServerCsrfTokenRepository;
+import org.springframework.security.web.server.util.matcher.ServerWebExchangeMatchers;
+import reactor.core.publisher.Mono;
 
+import java.net.URI;
 import java.util.LinkedHashSet;
 import java.util.Set;
 
 @Configuration
-@EnableMethodSecurity
-@EnableConfigurationProperties(GatewayProperties.class)
 public class SecurityConfig {
 
     private static final Set<String> CLINIC_ROLES = Set.of(
             "ROLE_RECEPTIONIST", "ROLE_LEAD", "ROLE_TECHNICIAN", "ROLE_ADMIN");
 
     @Bean
-    @Order(0)
-    SecurityFilterChain management(HttpSecurity http, @Value("${management.server.port}") int managementPort)
-            throws Exception {
-        http.securityMatcher(request -> request.getLocalPort() == managementPort)
-                .csrf(AbstractHttpConfigurer::disable)
-                .authorizeHttpRequests(auth -> auth.anyRequest().permitAll());
-        return http.build();
+    @Order(Ordered.HIGHEST_PRECEDENCE)
+    SecurityWebFilterChain management(ServerHttpSecurity http, @Value("${management.server.port}") int managementPort) {
+        return http
+                .securityMatcher(exchange -> {
+                    if (exchange.getRequest().getLocalAddress() == null) {
+                        return ServerWebExchangeMatcher.MatchResult.notMatch();
+                    }
+                    int port = exchange.getRequest().getLocalAddress().getPort();
+                    return port == managementPort
+                            ? ServerWebExchangeMatcher.MatchResult.match()
+                            : ServerWebExchangeMatcher.MatchResult.notMatch();
+                })
+                .csrf(ServerHttpSecurity.CsrfSpec::disable)
+                .authorizeExchange(auth -> auth.anyExchange().permitAll())
+                .build();
     }
 
     @Bean
-    SecurityFilterChain security(
-            HttpSecurity http,
-            OAuth2UserService<OidcUserRequest, OidcUser> oidcUserService,
-            OAuth2AuthorizationRequestResolver authorizationRequestResolver)
-            throws Exception {
-        LoginUrlAuthenticationEntryPoint browserLogin =
-                new LoginUrlAuthenticationEntryPoint("/oauth2/authorization/keycloak");
-        org.springframework.security.web.AuthenticationEntryPoint entryPoint = (request, response, ex) -> {
-            if (request.getRequestURI().startsWith("/api/")) {
-                SecurityResponses.write(response, 401, "UNAUTHORIZED", "Нужно войти");
-                return;
-            }
-            browserLogin.commence(request, response, ex);
-        };
-
-        http
-                .csrf(csrf -> csrf.csrfTokenRepository(CookieCsrfTokenRepository.withHttpOnlyFalse()))
-                .authorizeHttpRequests(auth -> auth
-                        .requestMatchers(HttpMethod.GET, "/", "/index.html", "/favicon.ico").permitAll()
-                        .requestMatchers("/livez", "/readyz").permitAll()
-                        .requestMatchers(HttpMethod.GET, "/api/csrf").permitAll()
-                        .requestMatchers("/oauth2/**", "/login/oauth2/**").permitAll()
-                        .requestMatchers("/api/**").authenticated()
-                        .anyRequest().denyAll())
-                .oauth2Login(oauth2 -> oauth2
-                        .authorizationEndpoint(endpoint -> endpoint
-                                .authorizationRequestResolver(authorizationRequestResolver))
-                        .userInfoEndpoint(userInfo -> userInfo.oidcUserService(oidcUserService))
-                        .successHandler((request, response, authentication) -> {
-                            boolean hasClinicRole = authentication.getAuthorities().stream()
-                                    .map(GrantedAuthority::getAuthority)
-                                    .anyMatch(CLINIC_ROLES::contains);
-                            if (!hasClinicRole) {
-                                request.getSession().invalidate();
-                                response.sendRedirect("/?login=no_roles");
-                                return;
-                            }
-                            new SimpleUrlAuthenticationSuccessHandler("/").onAuthenticationSuccess(
-                                    request, response, authentication);
-                        }))
-                .logout(logout -> logout
-                        .logoutRequestMatcher(PathPatternRequestMatcher.pathPattern(HttpMethod.POST, "/api/logout"))
-                        .logoutSuccessHandler((request, response, authentication) -> response.setStatus(204))
-                        .invalidateHttpSession(true)
-                        .clearAuthentication(true)
-                        .deleteCookies("SESSION"))
-                .exceptionHandling(errors -> errors
-                        .authenticationEntryPoint(entryPoint)
-                        .accessDeniedHandler((request, response, ex) ->
-                                SecurityResponses.write(response, 403, "FORBIDDEN",
-                                        "Недостаточно прав или нет ключа CSRF")))
-                .sessionManagement(session -> session.sessionFixation().migrateSession());
-        return http.build();
+    ServerOAuth2AuthorizedClientRepository authorizedClientsInWebSession() {
+        return new WebSessionServerOAuth2AuthorizedClientRepository();
     }
 
     @Bean
-    OAuth2UserService<OidcUserRequest, OidcUser> oidcUserService(JwtDecoder gatewayAccessTokenDecoder) {
-        OidcUserService delegate = new OidcUserService();
-        return request -> {
-            OidcUser user = delegate.loadUser(request);
+    ReactiveOAuth2UserService<OidcUserRequest, OidcUser> oidcUserService(JwtDecoder gatewayAccessTokenDecoder) {
+        OidcReactiveOAuth2UserService delegate = new OidcReactiveOAuth2UserService();
+        return userRequest -> delegate.loadUser(userRequest).map(user -> {
             Set<GrantedAuthority> authorities = new LinkedHashSet<>(user.getAuthorities());
-            OAuth2AccessToken accessToken = request.getAccessToken();
+            OAuth2AccessToken accessToken = userRequest.getAccessToken();
             if (accessToken != null && accessToken.getTokenValue() != null && !accessToken.getTokenValue().isBlank()) {
                 try {
                     Jwt jwt = gatewayAccessTokenDecoder.decode(accessToken.getTokenValue());
@@ -130,31 +78,64 @@ public class SecurityConfig {
                 }
             }
             return new DefaultOidcUser(authorities, user.getIdToken(), user.getUserInfo(), "preferred_username");
-        };
+        });
     }
 
     @Bean
-    FilterRegistrationBean<RequestCorrelationFilter> correlationFilter(
-            @Value("${spring.application.name:gateway}") String serviceName,
-            @Value("${clinic.otlp-traces-endpoint:}") String tracesEndpoint) {
-        TraceExport.install(serviceName, tracesEndpoint);
-        FilterRegistrationBean<RequestCorrelationFilter> bean =
-                new FilterRegistrationBean<>(new RequestCorrelationFilter());
-        bean.setOrder(Ordered.HIGHEST_PRECEDENCE);
-        return bean;
-    }
+    SecurityWebFilterChain security(
+            ServerHttpSecurity http,
+            ServerOAuth2AuthorizationRequestResolver authorizationRequestResolver) {
+        RedirectServerAuthenticationSuccessHandler successHandler =
+                new RedirectServerAuthenticationSuccessHandler("/");
 
-    @Bean
-    RestClient repairRestClient(GatewayProperties properties, OAuth2AuthorizedClientManager authorizedClientManager) {
-        SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
-        factory.setConnectTimeout(properties.connectTimeout());
-        factory.setReadTimeout(properties.readTimeout());
-        return RestClient.builder()
-                .baseUrl(properties.repairUrl())
-                .requestFactory(factory)
-                .requestInterceptor(new CorrelationInterceptor())
-                .requestInterceptor(new BearerTokenRelayInterceptor(authorizedClientManager))
+        return http
+                .csrf(csrf -> csrf.csrfTokenRepository(CookieServerCsrfTokenRepository.withHttpOnlyFalse()))
+                .authorizeExchange(auth -> auth
+                        .pathMatchers(HttpMethod.GET, "/", "/index.html", "/favicon.ico").permitAll()
+                        .pathMatchers("/livez", "/readyz").permitAll()
+                        .pathMatchers(HttpMethod.GET, "/api/csrf").permitAll()
+                        .pathMatchers("/oauth2/**", "/login/oauth2/**").permitAll()
+                        .pathMatchers("/api/**").authenticated()
+                        .anyExchange().denyAll())
+                .oauth2Login(oauth2 -> oauth2
+                        .authorizationRequestResolver(authorizationRequestResolver)
+                        .authenticationSuccessHandler((webFilterExchange, authentication) -> {
+                            boolean hasClinicRole = authentication.getAuthorities().stream()
+                                    .map(GrantedAuthority::getAuthority)
+                                    .anyMatch(CLINIC_ROLES::contains);
+                            if (!hasClinicRole) {
+                                return webFilterExchange.getExchange().getSession()
+                                        .flatMap(org.springframework.web.server.WebSession::invalidate)
+                                        .then(Mono.fromRunnable(() -> {
+                                            var response = webFilterExchange.getExchange().getResponse();
+                                            response.setStatusCode(HttpStatus.FOUND);
+                                            response.getHeaders().setLocation(URI.create("/?login=no_roles"));
+                                        }));
+                            }
+                            return successHandler.onAuthenticationSuccess(webFilterExchange, authentication);
+                        })
+                        )
+                .oauth2Client(org.springframework.security.config.Customizer.withDefaults())
+                .logout(logout -> logout
+                        .requiresLogout(ServerWebExchangeMatchers.pathMatchers(HttpMethod.POST, "/api/logout"))
+                        .logoutHandler((exchange, authentication) -> exchange.getExchange().getSession()
+                                .flatMap(org.springframework.web.server.WebSession::invalidate))
+                        .logoutSuccessHandler((exchange, authentication) -> {
+                            exchange.getExchange().getResponse().setStatusCode(HttpStatus.NO_CONTENT);
+                            return exchange.getExchange().getResponse().setComplete();
+                        }))
+                .exceptionHandling(errors -> errors
+                        .authenticationEntryPoint((exchange, ex) -> {
+                            if (exchange.getRequest().getPath().value().startsWith("/api/")) {
+                                return ReactiveSecurityResponses.write(exchange, 401, "UNAUTHORIZED", "Нужно войти");
+                            }
+                            exchange.getResponse().setStatusCode(HttpStatus.FOUND);
+                            exchange.getResponse().getHeaders()
+                                    .setLocation(URI.create("/oauth2/authorization/keycloak"));
+                            return exchange.getResponse().setComplete();
+                        })
+                        .accessDeniedHandler((exchange, denied) -> ReactiveSecurityResponses.write(
+                                exchange, 403, "FORBIDDEN", "Недостаточно прав или нет ключа CSRF")))
                 .build();
     }
-
 }

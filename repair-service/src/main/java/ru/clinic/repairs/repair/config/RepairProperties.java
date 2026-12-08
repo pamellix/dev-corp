@@ -11,6 +11,9 @@ public record RepairProperties(
         Duration readTimeout,
         Duration retryBudget,
         Duration retryWait,
+        Duration retryReserve,
+        Duration retryMaxWait,
+        double retryJitter,
         boolean seed) {
 
     public RepairProperties {
@@ -20,5 +23,18 @@ public record RepairProperties(
         if (connectTimeout == null || readTimeout == null || retryBudget == null || retryWait == null) {
             throw new IllegalStateException("Нужны таймауты clinic.*");
         }
+        if (retryReserve == null) {
+            retryReserve = Duration.ofMillis(100);
+        }
+        if (retryMaxWait == null) {
+            retryMaxWait = Duration.ofSeconds(1);
+        }
+        if (retryJitter < 0 || retryJitter > 1) {
+            throw new IllegalStateException("clinic.retry-jitter должен быть от 0 до 1");
+        }
+    }
+
+    public Duration attemptAllowance() {
+        return connectTimeout.plus(readTimeout);
     }
 }

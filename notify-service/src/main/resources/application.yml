@@ -4,11 +4,23 @@ server:
 spring:
   application:
     name: notify-service
+  datasource:
+    url: jdbc:postgresql://127.0.0.1:5432/clinic
+    username: clinic
+    password: ${CLINIC_DB_PASSWORD}
+  flyway:
+    schemas: notify
+    default-schema: notify
+  rabbitmq:
+    host: ${CLINIC_RABBITMQ_HOST:127.0.0.1}
+    port: ${CLINIC_RABBITMQ_PORT:5672}
+    username: ${CLINIC_RABBITMQ_USER:clinic}
+    password: ${CLINIC_RABBITMQ_PASSWORD}
   security:
     oauth2:
       resourceserver:
         jwt:
-          issuer-uri: http://127.0.0.1:8083/realms/clinic
+          issuer-uri: http://127.0.0.1:8085/realms/clinic
           audiences: notify-service
 
 clinic:

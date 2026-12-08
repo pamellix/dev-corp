@@ -8,7 +8,7 @@ import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
 
 import java.util.Collection;
-import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -47,7 +47,7 @@ final class RealmRolesJwtConverter {
         return collection.stream()
                 .map(String::valueOf)
                 .map(String::trim)
-                .map(String::toUpperCase)
+                .map(role -> role.toUpperCase(Locale.ROOT))
                 .filter(allowed::contains)
                 .collect(Collectors.toSet());
     }

@@ -62,7 +62,7 @@
   <p>Нужна Java 21. Это язык и среда, в которой запускаются эти программы. Подойдёт сборка Temurin 21 или другая JDK 21. После установки в терминале должно быть видно 21:</p>
   <pre><code>java -version</code></pre>
   <p>Maven отдельно ставить не нужно. Maven — программа, которая собирает Java-проект. В папке уже лежит скрипт <code>mvnw</code>. Он сам скачает нужную версию Maven при первом запуске. Нужен интернет только на эту загрузку.</p>
-  <p>Ещё нужны Docker (Redis, Postgres, Keycloak для входа), утилиты <code>redis-cli</code> и <code>curl</code>. Пароль Postgres и секреты OAuth задаются переменными окружения — учебные значения описаны в <code>README.md</code>; свои пароли в репозиторий не кладите.</p>
+  <p>Ещё нужны Docker (Redis, Postgres, Keycloak, при полном стенде RabbitMQ и Grafana), утилиты <code>redis-cli</code> и <code>curl</code>. Секреты — в gitignored <code>.env</code>: один раз <code>./scripts/init-local-env.sh</code> (файл не перезаписывается). Свои пароли в репозиторий не кладите.</p>
 
   <h2>Как скопировать папку</h2>
   <p>Папка называется <code>clinic-repairs</code>. Она лежит в библиотеке этого проекта в Cursor, рядом с папкой <code>docs</code>. Библиотека проекта — это хранилище файлов, которое открывается у чата (его ещё называют Context).</p>
@@ -78,26 +78,28 @@
   <p>Откройте терминал в скопированной папке. На Windows удобнее Git Bash или WSL: скрипт запуска написан для bash. Если система ругается, что файл нельзя выполнить, один раз отметьте скрипты как исполняемые:</p>
   <pre><code>chmod +x mvnw run.sh stop.sh</code></pre>
   <p>Сначала инфраструктура (Redis, Postgres, Keycloak), затем три приложения:</p>
-  <pre><code>./infra-up.sh
+  <pre><code>./scripts/init-local-env.sh
+./infra-up.sh
+./infra/obs-up.sh
 ./run.sh</code></pre>
-  <p>Пароль Postgres по умолчанию <code>clinic</code> (пользователь и БД <code>clinic</code>). Другой пароль — <code>export CLINIC_DB_PASSWORD=…</code> до <code>infra-up.sh</code>. Старый H2 в <code>data/</code> в импорт не подхватывается автоматически; см. <code>README.md</code>.</p>
-  <p><code>run.sh</code> собирает три программы и поднимает их. В конце — строки <code>готов</code> для health-check. Дверь: <code>http://127.0.0.1:8080</code>. Вход — кнопка Keycloak; пароль вводится на странице Keycloak (<code>http://127.0.0.1:8083</code>), не в API двери.</p>
+  <p>Пароли — в gitignored <code>.env</code> (создаёт <code>init-local-env.sh</code>, не перезаписывает). Узнать на своём ПК: <code>grep CLINIC_DEMO_USER_PASSWORD .env</code>. Том Postgres помнит первый пароль; старый стенд — <code>docs/local-secrets-and-volumes.md</code>. H2-импорт: сначала <code>source infra/dev-env.sh</code>, затем скрипт импорта.</p>
+  <p><code>run.sh</code> ждёт health-check трёх сервисов. Дверь: <code>http://127.0.0.1:8088</code>. Keycloak: <code>http://127.0.0.1:8085</code>. Пароль людей — из <code>CLINIC_DEMO_USER_PASSWORD</code> в <code>.env</code>, не в API двери.</p>
   <p>Остановка приложений:</p>
   <pre><code>./stop.sh</code></pre>
   <p>Заявки хранит PostgreSQL в Docker (том сохраняется между перезапусками). Старый учебный файл H2 в <code>data/</code>, если он был, не удаляется автоматически.</p>
   <p>Пока программы работают, журналы лежат в папке <code>.run</code>: <code>gateway.log</code>, <code>repair.log</code>, <code>notify.log</code>.</p>
 
   <h2>Четыре учебных входа</h2>
-  <p>Учётки в Keycloak realm <code>clinic</code>. Пароли учебные, не для боевой клиники.</p>
+  <p>Имена в Keycloak realm <code>clinic</code>. Пароль для всех четырёх задаётся при создании <code>.env</code> (<code>CLINIC_DEMO_USER_PASSWORD</code>); на экран не выводится.</p>
   <table>
     <thead>
-      <tr><th>Кто</th><th>Имя</th><th>Пароль</th><th>Что может</th></tr>
+      <tr><th>Кто</th><th>Имя</th><th>Что может</th></tr>
     </thead>
     <tbody>
-      <tr><td>Регистратор</td><td>receptionist</td><td>desk123</td><td>Создать заявку</td></tr>
-      <tr><td>Руководитель</td><td>lead</td><td>lead123</td><td>Согласовать или отклонить</td></tr>
-      <tr><td>Мастер</td><td>technician</td><td>tech123</td><td>Взять в работу и закрыть</td></tr>
-      <tr><td>Администратор</td><td>admin</td><td>admin123</td><td>Отменить, не согласовывает</td></tr>
+      <tr><td>Регистратор</td><td>receptionist</td><td>Создать заявку</td></tr>
+      <tr><td>Руководитель</td><td>lead</td><td>Согласовать или отклонить</td></tr>
+      <tr><td>Мастер</td><td>technician</td><td>Взять в работу и закрыть</td></tr>
+      <tr><td>Администратор</td><td>admin</td><td>Отменить, не согласовывает</td></tr>
     </tbody>
   </table>
 

@@ -4,30 +4,37 @@ spring:
   autoconfigure:
     exclude:
       - org.springframework.boot.autoconfigure.data.redis.RedisAutoConfiguration
+      - org.springframework.boot.autoconfigure.data.redis.RedisReactiveAutoConfiguration
       - org.springframework.boot.autoconfigure.data.redis.RedisRepositoriesAutoConfiguration
+  cloud:
+    gateway:
+      server:
+        webflux:
+          routes:
+            - id: repairs
+              uri: ${CLINIC_REPAIR_URL:http://127.0.0.1:8081}
+              predicates:
+                - Path=/api/repairs,/api/repairs/**
+              filters:
+                - TokenRelay=
   security:
     oauth2:
       client:
         provider:
           keycloak:
-            authorization-uri: http://127.0.0.1:8083/realms/clinic/protocol/openid-connect/auth
-            token-uri: http://127.0.0.1:8083/realms/clinic/protocol/openid-connect/token
-            jwk-set-uri: http://127.0.0.1:8083/realms/clinic/protocol/openid-connect/certs
-            user-info-uri: http://127.0.0.1:8083/realms/clinic/protocol/openid-connect/userinfo
+            authorization-uri: http://127.0.0.1:8085/realms/clinic/protocol/openid-connect/auth
+            token-uri: http://127.0.0.1:8085/realms/clinic/protocol/openid-connect/token
+            jwk-set-uri: http://127.0.0.1:8085/realms/clinic/protocol/openid-connect/certs
+            user-info-uri: http://127.0.0.1:8085/realms/clinic/protocol/openid-connect/userinfo
             user-name-attribute: preferred_username
         registration:
           keycloak:
             provider: keycloak
             client-id: clinic-gateway
-            client-secret: clinic-gateway-secret
+            client-secret: ${CLINIC_GATEWAY_CLIENT_SECRET}
             authorization-grant-type: authorization_code
             redirect-uri: "{baseUrl}/login/oauth2/code/{registrationId}"
             scope: openid,profile,email
-
-clinic:
-  repair-url: http://127.0.0.1:8081
-  connect-timeout: 500ms
-  read-timeout: 5s
 
 management:
   server:

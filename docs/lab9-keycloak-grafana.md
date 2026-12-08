@@ -1,107 +1,60 @@
-# Лаба 9: Keycloak + Grafana
+# Keycloak, наблюдаемость, RabbitMQ
 
-Этот вариант закрывает то, что раньше было упрощено:
+Файл исторически назывался «лаба 9»; по оглавлению ПКА это смесь **OAuth (3/5)**, **наблюдаемости (7)** и **messaging/outbox (10)**. Поведение сверено с кодом; карта работ — [pka-adaptation.md](pka-adaptation.md).
 
-- вход сотрудников теперь идёт через Keycloak, а не через список пользователей в `SecurityConfig`;
-- Grafana получает метрики всех трёх сервисов через Prometheus и показывает 5xx, общий трафик и задержки;
-- те же журналы уходят в Loki, трассы с тем же `trace` — в Tempo.
+## Что в коде
 
-## Что поменялось в коде
-
-- `gateway`:
-  - вход — OAuth2 Authorization Code (`/oauth2/authorization/keycloak`), пароль только на Keycloak;
-  - Spring Session в Redis, в браузере cookie `SESSION` (идентификатор сессии; access token в Redis, не в JS);
-  - Bearer к `repair-service` подставляет `BearerTokenRelayInterceptor`, не контроллер.
-- `repair-service` и `notify-service` — OAuth2 resource server: JWT Keycloak с проверкой `issuer-uri` и `audiences`; машинный вызов в notify — client credentials клиента `clinic-notify` и роль `NOTIFY_CALLER`.
-- `repair-service` хранит заявки в **PostgreSQL** (`127.0.0.1:5432`, БД `clinic`).
-- добавлена инфраструктура:
-  - `docker-compose.lab9.yml`
-  - `infra/keycloak/clinic-realm.json`
-  - `infra/prometheus/prometheus.yml`
-  - `infra/loki/loki.yaml`, `infra/tempo/tempo.yaml`, `infra/alloy/config.alloy`
-  - `infra/grafana/...` (Prometheus, Loki, Tempo и две доски)
+- **gateway (8088):** WebFlux, Spring Cloud Gateway, `TokenRelay=`, `SecurityWebFilterChain`, OAuth2 login, Spring Session Redis, `SessionController` (`/api/csrf`, `/api/me`, пробы).
+- **repair-service / notify-service:** OAuth2 resource server; notify — HTTP + RabbitMQ consumer (audit/inbox/DLQ).
+- **Инфра:** `docker-compose.lab9.yml`, `infra/keycloak/clinic-realm.json` (render из `.env`), Prometheus, **Alertmanager**, Loki, Tempo, Grafana, RabbitMQ.
 
 ## Быстрый запуск
 
-1) Подними Redis, Postgres и Keycloak (том Postgres **не** удаляется):
-
 ```bash
-./infra-up.sh   # Postgres: clinic/clinic, пароль default clinic (см. CLINIC_DB_PASSWORD)
-```
-
-2) Подними стек наблюдаемости (опционально, можно вместе с шагом 1):
-
-```bash
-docker compose -f docker-compose.lab9.yml up -d prometheus loki tempo alloy grafana
-```
-
-3) Запусти три приложения (нужен Redis на `:6379`):
-
-```bash
-export CLINIC_GATEWAY_CLIENT_SECRET=clinic-gateway-secret
+./scripts/init-local-env.sh   # один раз
+./infra-up.sh                 # redis, postgres, keycloak :8085
+./infra/obs-up.sh             # rabbitmq, prometheus, alertmanager, grafana, …
 ./run.sh
 ```
 
-4) Открой:
+Открыть:
 
-- Keycloak admin: `http://127.0.0.1:8083` (`admin` / `admin`)
-- UI проекта: `http://127.0.0.1:8080`
-- Prometheus: `http://127.0.0.1:9090`
-- Loki: `http://127.0.0.1:3100`
-- Tempo: `http://127.0.0.1:3200`
-- приём трасс от программ: `http://127.0.0.1:4318/v1/traces`
-- Grafana: `http://127.0.0.1:3000` (`admin` / `admin`)
+- UI проекта: `http://127.0.0.1:8088`
+- Keycloak admin: `http://127.0.0.1:8085` (`admin` + `CLINIC_KEYCLOAK_ADMIN_PASSWORD` из `.env`)
+- Grafana: `http://127.0.0.1:3000` (`admin` + `CLINIC_GRAFANA_ADMIN_PASSWORD`)
+- Prometheus `9090`, Alertmanager `9093`, RabbitMQ UI `15672` (user `CLINIC_RABBITMQ_USER`)
 
-## Учебные пользователи (в Keycloak realm `clinic`)
+Учебные **имена** людей в realm: `receptionist`, `lead`, `technician`, `admin`. Пароль — `CLINIC_DEMO_USER_PASSWORD` (общий для всех четырёх в отрендеренном realm).
 
-- `receptionist` / `desk123` — роль `RECEPTIONIST`
-- `lead` / `lead123` — роль `LEAD`
-- `technician` / `tech123` — роль `TECHNICIAN`
-- `admin` / `admin123` — роль `ADMIN`
+## Grafana
 
-## Что смотреть в Grafana
+- **Clinic HTTP / 5xx** — трафик и ошибки по сервисам.
+- **Clinic repair read SLO** — доля «хороших» GET `/api/repairs` (&lt;500 ms, `200`) и p95; связан с `infra/prometheus/alerts.yml`.
 
-Готовый дашборд: **Clinic HTTP / 5xx**.
+## Postgres и Keycloak: caveats
 
-Он показывает:
+Полный разбор: [local-secrets-and-volumes.md](local-secrets-and-volumes.md). Reimport: [infra/keycloak/REIMPORT.md](../infra/keycloak/REIMPORT.md).
 
-- `HTTP RPS by status class` — поток запросов по кодам;
-- `5xx RPS` — суммарный поток ошибок 5xx;
-- `5xx by service` — где именно падает;
-- `Top request paths by volume` — самые частые маршруты;
-- `95th percentile latency by service` — p95 задержки.
+- Том **`clinic-postgres-data`** хранит пароль первой инициализации. Новый случайный `.env` без правки `CLINIC_DB_PASSWORD` под том **не подстроится** (`init-local-env.sh` не перезаписывает файл — правьте вручную).
+- `render-realm.sh` (в `./infra-up.sh`) подставляет секреты в `.run/clinic-realm.json`; Keycloak применяет их при **первом** import-realm или явном reimport, не при каждом `up`.
+- Без сноса Postgres: согласовать `.env` с Keycloak через админку **или** осознанный reimport по REIMPORT.md.
+- Throwaway-проверки: `./infra/keycloak/verify-realm-import.sh`, `./infra/verify-keycloak-realm.sh` — **не** трогают тома lab9.
 
-## Журналы и трассы
+## Проверка observability (без подъёма стенда)
 
-Согласуй заявку. В терминале `./run.sh` в строке будет `trace=` и 32 символа. Это один номер на двери, в заявках и в письмах.
+```bash
+./scripts/validate-observability.sh
+```
 
-В Grafana:
-
-- доска **Clinic logs / Loki** — те же строки журнала;
-- Explore → Tempo → вставь этот `trace`. Внутри видны куски пути: дверь, заявки, письмо;
-- у трассы есть переход в Loki по тому же номеру. Метрики по-прежнему на доске **Clinic HTTP / 5xx**.
-
-Alloy читает файлы `.run/*.log` и отправляет их в Loki. Если стенд подняли раньше, чем `./run.sh`, Alloy подхватит файлы, когда они появятся.
-
-## Как искусственно получить 5xx для демонстрации
-
-Останови `repair-service` (или убей процесс), затем отправь любой запрос в UI на действие по заявке.
-Дверь отдаст 502, и это появится на графике 5xx.
-
-## Realm Keycloak
-
-Файл `infra/keycloak/clinic-realm.json` импортируется при **первом** старте контейнера Keycloak. Если контейнер уже поднял realm `clinic`, правка JSON сама не перезапишет клиентов и роли.
-
-- Проверить контракт без трогания рабочего Keycloak: `./infra/verify-keycloak-realm.sh` (временный контейнер на `:18083`).
-- JUnit: `gateway/.../ClinicKeycloakRealmTest` (Testcontainers).
-
-Чтобы подхватить изменённый JSON, пересоздайте только сервис Keycloak (`docker compose -f docker-compose.lab9.yml up -d --force-recreate keycloak`). **Не** удаляйте том Postgres `clinic-postgres-data` ради обновления realm.
-
-Локальные demo-secret — `infra/dev-env.sh` и realm (учебный стенд). Боевые значения только через `CLINIC_GATEWAY_CLIENT_SECRET` / `CLINIC_NOTIFY_CLIENT_SECRET`; файлы `.env` в git не кладут.
-
-## Остановка стенда
+## Остановка
 
 ```bash
 ./stop.sh
-docker compose -f docker-compose.lab9.yml stop    # или down без -v, если нужны те же данные Postgres
+docker compose -f docker-compose.lab9.yml stop   # down без -v сохраняет Postgres
 ```
+
+<details><summary>Исторический срез (устаревшие порты и пароли в учебных материалах)</summary>
+
+Раньше в документации фигурировали Keycloak `:8083`, UI `:8080`, фиксированные пароли `desk123`…`admin123` и сервлетный `BearerTokenRelayInterceptor`. В текущем коде — **8085/8088** и секреты только из `.env`.
+
+</details>

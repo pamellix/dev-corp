@@ -1,40 +1,42 @@
 package ru.clinic.repairs.gateway.config;
 
-import jakarta.servlet.http.HttpServletRequest;
-import org.springframework.context.annotation.Bean;
-import org.springframework.context.annotation.Configuration;
-import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
-import org.springframework.security.oauth2.client.web.DefaultOAuth2AuthorizationRequestResolver;
-import org.springframework.security.oauth2.client.web.OAuth2AuthorizationRequestResolver;
-import org.springframework.web.context.request.RequestContextHolder;
-import org.springframework.web.context.request.ServletRequestAttributes;
+import org.springframework.security.oauth2.client.registration.ReactiveClientRegistrationRepository;
+import org.springframework.security.oauth2.client.web.server.DefaultServerOAuth2AuthorizationRequestResolver;
+import org.springframework.security.oauth2.client.web.server.ServerOAuth2AuthorizationRequestResolver;
+import org.springframework.security.oauth2.core.endpoint.OAuth2AuthorizationRequest;
+import org.springframework.stereotype.Component;
+import org.springframework.web.server.ServerWebExchange;
+import reactor.core.publisher.Mono;
 
-@Configuration
-class OAuth2LoginHintResolver {
+@Component
+class OAuth2LoginHintResolver implements ServerOAuth2AuthorizationRequestResolver {
 
-    @Bean
-    OAuth2AuthorizationRequestResolver authorizationRequestResolver(
-            ClientRegistrationRepository clientRegistrationRepository) {
-        var base = new DefaultOAuth2AuthorizationRequestResolver(
-                clientRegistrationRepository, "/oauth2/authorization");
-        base.setAuthorizationRequestCustomizer(customizer -> customizer.additionalParameters(params -> {
-            HttpServletRequest request = currentRequest();
-            if (request == null) {
-                return;
-            }
-            String hint = request.getParameter("login_hint");
-            if (hint != null && !hint.isBlank()) {
-                params.put("login_hint", hint.trim());
-            }
-        }));
-        return base;
+    private final DefaultServerOAuth2AuthorizationRequestResolver delegate;
+
+    OAuth2LoginHintResolver(ReactiveClientRegistrationRepository registrations) {
+        this.delegate = new DefaultServerOAuth2AuthorizationRequestResolver(registrations);
     }
 
-    private static HttpServletRequest currentRequest() {
-        var attributes = RequestContextHolder.getRequestAttributes();
-        if (attributes instanceof ServletRequestAttributes servlet) {
-            return servlet.getRequest();
+    @Override
+    public Mono<OAuth2AuthorizationRequest> resolve(ServerWebExchange exchange) {
+        return delegate.resolve(exchange).map(request -> withHint(exchange, request));
+    }
+
+    @Override
+    public Mono<OAuth2AuthorizationRequest> resolve(ServerWebExchange exchange, String clientRegistrationId) {
+        return delegate.resolve(exchange, clientRegistrationId).map(request -> withHint(exchange, request));
+    }
+
+    private static OAuth2AuthorizationRequest withHint(ServerWebExchange exchange, OAuth2AuthorizationRequest request) {
+        if (request == null) {
+            return null;
         }
-        return null;
+        String hint = exchange.getRequest().getQueryParams().getFirst("login_hint");
+        if (hint == null || hint.isBlank()) {
+            return request;
+        }
+        return OAuth2AuthorizationRequest.from(request)
+                .additionalParameters(params -> params.put("login_hint", hint.trim()))
+                .build();
     }
 }

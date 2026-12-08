@@ -8,7 +8,28 @@ PGHOST="${CLINIC_PG_HOST:-127.0.0.1}"
 PGPORT="${CLINIC_PG_PORT:-5432}"
 PGDB="${CLINIC_PG_DB:-clinic}"
 PGUSER="${CLINIC_PG_USER:-clinic}"
-PGPASSWORD="${CLINIC_DB_PASSWORD:-clinic}"
+
+ephemeral_rehearse_password() {
+  if command -v openssl >/dev/null 2>&1; then
+    openssl rand -hex 16
+    return
+  fi
+  LC_ALL=C tr -dc 'A-Za-z0-9' </dev/urandom | head -c 32
+}
+
+resolve_db_password() {
+  local mode="$1"
+  if [[ -n "${CLINIC_DB_PASSWORD:-}" ]]; then
+    PGPASSWORD="$CLINIC_DB_PASSWORD"
+    return
+  fi
+  if [[ "$mode" == rehearse ]]; then
+    PGPASSWORD="$(ephemeral_rehearse_password)"
+    return
+  fi
+  echo "CLINIC_DB_PASSWORD must be set for import mode" >&2
+  exit 1
+}
 
 usage() {
   cat <<'EOF'
@@ -22,7 +43,7 @@ Usage (from repo root):
 
   Environment:
     CLINIC_H2_FILE          H2 path prefix (default: data/repair)
-    CLINIC_DB_PASSWORD      PostgreSQL password (default: clinic)
+    CLINIC_DB_PASSWORD      PostgreSQL password (required for import; rehearse generates ephemeral if unset)
     CLINIC_PG_HOST/PORT/DB/USER   Target for import mode (defaults match application.yml)
 EOF
 }
@@ -61,6 +82,7 @@ case "$mode" in
     exit 0
     ;;
   rehearse)
+  resolve_db_password rehearse
   PORT="${CLINIC_MIGRATE_PG_PORT:-55432}"
     DB="clinic_h2_migrate"
     CONTAINER="clinic-h2-migrate-$$"
@@ -98,10 +120,11 @@ case "$mode" in
       usage
       exit 1
     fi
-  if [[ "$CONFIRM" != "$PGDB" ]]; then
+    if [[ "$CONFIRM" != "$PGDB" ]]; then
       echo "--confirm-target must equal CLINIC_PG_DB ($PGDB)" >&2
       exit 1
     fi
+    resolve_db_password import
     export PGPASSWORD
     CP="$(build_cp)"
     URL="jdbc:postgresql://$PGHOST:$PGPORT/$PGDB"

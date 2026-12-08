@@ -3,50 +3,53 @@
 ## Подготовка
 
 ```bash
-export CLINIC_GATEWAY_CLIENT_SECRET=clinic-gateway-secret
-# export CLINIC_DB_PASSWORD=clinic   # default; задайте, если том Postgres создан с другим паролем
+./scripts/init-local-env.sh    # если ещё нет .env
 ./infra-up.sh
 ./run.sh
 ```
 
-Проверка realm без затрагивания существующего Keycloak: `./infra/verify-keycloak-realm.sh` (контейнер на `:18083`, затем удаляется). JUnit: `ClinicKeycloakRealmTest` (Testcontainers, нужен Docker).
+Проверка realm без затрагивания существующего Keycloak: `./infra/verify-keycloak-realm.sh` (временный контейнер, затем удаляется). JUnit: `ClinicKeycloakRealmTest` (Testcontainers, нужен Docker).
+
+Пароль демо-пользователей — значение `CLINIC_DEMO_USER_PASSWORD` из `.env` (подставляется в realm через `render-realm.sh`). Секреты в git не кладут.
 
 ## Ожидаемый контракт
 
 | Параметр | Значение |
 |----------|----------|
-| Issuer | `http://127.0.0.1:8083/realms/clinic` |
-| Gateway | `8080`, OIDC client `clinic-gateway` |
-| Repair | `8081`, audience `repair-service` в user access token |
-| Notify | `8082`, service client `clinic-notify` + роль `NOTIFY_CALLER`, audience `notify-service` |
-| Redis session | cookie `SESSION` (только id), токены в Redis |
+| Issuer | `http://127.0.0.1:8085/realms/clinic` |
+| Gateway (UI) | **8088**, OIDC client `clinic-gateway`, SCG `TokenRelay=` → repair |
+| Repair | 8081, audience `repair-service` в user access token |
+| Notify | 8082, client `clinic-notify` + роль `NOTIFY_CALLER`, audience `notify-service` |
+| Redis session | cookie `SESSION` (id), токены в Redis namespace `clinic:gateway:session` |
 | Postgres | `127.0.0.1:5432`, БД/пользователь `clinic`, пароль `CLINIC_DB_PASSWORD` |
 
-Роль `NOTIFY_CALLER` назначается service account `clinic-notify` при импорте realm (`service-account-clinic-notify` в `clinic-realm.json`). Обычным пользователям эта роль не выдаётся.
+Роль `NOTIFY_CALLER` — service account `clinic-notify` в `clinic-realm.json` (после render). Людям не выдаётся.
 
 ## UI (ручная проверка)
 
-1. Откройте `http://127.0.0.1:8080` → «Войти через Keycloak».
-2. На форме Keycloak войдите как `receptionist` / `desk123`.
-3. Убедитесь, что список заявок загружается (Bearer уходит из сессии, не из JS).
-4. В DevTools → Application: cookie `SESSION`, нет access token в localStorage.
-5. «Выйти» → `POST /api/logout` с CSRF → снова экран входа.
+Пароль не документируется в markdown — только в вашем `.env`:
+
+```bash
+grep '^CLINIC_DEMO_USER_PASSWORD=' .env
+```
+
+1. Откройте `http://127.0.0.1:8088` (Spring Cloud Gateway + статика BFF).
+2. «Войти» / редирект на `http://127.0.0.1:8085` (Keycloak).
+3. Логин `receptionist`, пароль из строки выше.
+3. Список заявок загружается (Bearer из сессии, не из JS).
+4. DevTools: cookie `SESSION`, нет access token в localStorage.
+5. Выход: `POST /api/logout` с CSRF.
 
 ## API
 
 - `GET /api/repairs` без cookie → `401` JSON.
-- `GET /api/csrf` → токен; `POST` без CSRF → `403`.
-- Остановленный repair-service → `502` с прежним текстом.
+- `GET /api/csrf` → токен; изменяющий `POST` без CSRF → `403`.
+- Остановленный repair-service → **502** на маршруте заявок (SCG).
 
-## Переменные окружения (учебные значения по умолчанию)
+## Переменные окружения
 
-| Переменная | Назначение |
-|------------|------------|
-| `CLINIC_DB_PASSWORD` | Postgres user `clinic`; default `clinic` (compose, `application.yml`, import script). Override единым значением для Docker и приложений |
-| `CLINIC_GATEWAY_CLIENT_SECRET` | OIDC client `clinic-gateway` |
-| `CLINIC_NOTIFY_CLIENT_SECRET` | client credentials `clinic-notify` |
-| `CLINIC_REDIS_HOST` / `CLINIC_REDIS_PORT` | сессия двери (default `127.0.0.1:6379`) |
+См. `.env.example` и `infra/dev-env.sh`. Обязательные: `CLINIC_DB_PASSWORD`, `CLINIC_GATEWAY_CLIENT_SECRET`, `CLINIC_NOTIFY_CLIENT_SECRET`, `CLINIC_DEMO_USER_PASSWORD`, `CLINIC_KEYCLOAK_ADMIN_PASSWORD`, `CLINIC_GRAFANA_ADMIN_PASSWORD`, `CLINIC_RABBITMQ_PASSWORD`.
 
 ## Realm
 
-После правки `infra/keycloak/clinic-realm.json` рабочий Keycloak не обновится сам — см. раздел «Realm Keycloak» в `docs/lab9-keycloak-grafana.md`. User token к заявкам должен содержать audience `repair-service` (mapper на `clinic-gateway`).
+После правки `infra/keycloak/clinic-realm.json` живой Keycloak не обновится сам — см. `docs/lab9-keycloak-grafana.md`. User token к заявкам должен содержать audience `repair-service` (mapper на `clinic-gateway`).

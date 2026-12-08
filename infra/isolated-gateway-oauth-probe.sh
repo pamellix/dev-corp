@@ -58,7 +58,7 @@ CREATED_REDIS=1
 
 docker rm -f "$KC_NAME" >/dev/null 2>&1 || true
 docker run -d --name "$KC_NAME" -p "${KC_PORT}:8080" \
-  -e KEYCLOAK_ADMIN=admin -e KEYCLOAK_ADMIN_PASSWORD=admin \
+  -e KEYCLOAK_ADMIN=admin -e "KEYCLOAK_ADMIN_PASSWORD=${CLINIC_KEYCLOAK_ADMIN_PASSWORD}" \
   -v "${PROBE_REALM}:/opt/keycloak/data/import/clinic-realm.json:ro" \
   quay.io/keycloak/keycloak:26.0 start-dev --import-realm >/dev/null
 CREATED_KC=1
@@ -104,7 +104,7 @@ loc="$(curl -s -D - -o /dev/null -c "$jar" -b "$jar" \
 curl -s -c "$jar" -b "$jar" -o "$ROOT/.run/probe-kc.html" "$loc"
 action="$(python3 -c "import re; h=open('$ROOT/.run/probe-kc.html').read(); print(re.search(r'action=\"([^\"]+)\"',h).group(1).replace('&amp;','&'))")"
 loc2="$(curl -s -c "$jar" -b "$jar" -o /dev/null -w '%{redirect_url}' \
-  -X POST -d 'username=receptionist&password=desk123' "$action")"
+  -X POST --data-urlencode "username=receptionist" --data-urlencode "password=${CLINIC_DEMO_USER_PASSWORD}" "$action")"
 [[ "$loc2" == *"$REDIR"* ]] || { echo "bad redirect: $loc2" >&2; exit 1; }
 curl -s -c "$jar" -b "$jar" -o /dev/null -L "$loc2"
 me="$(curl -sf -b "$jar" "http://127.0.0.1:${GW_PORT}/api/me")"

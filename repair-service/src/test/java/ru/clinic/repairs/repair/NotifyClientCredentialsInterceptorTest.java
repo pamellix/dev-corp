@@ -29,7 +29,7 @@ class NotifyClientCredentialsInterceptorTest {
         ClientRegistration registration = ClientRegistration.withRegistrationId("clinic-notify")
                 .clientId("clinic-notify")
                 .authorizationGrantType(AuthorizationGrantType.CLIENT_CREDENTIALS)
-                .tokenUri("http://127.0.0.1:8083/realms/clinic/protocol/openid-connect/token")
+                .tokenUri("http://127.0.0.1:8085/realms/clinic/protocol/openid-connect/token")
                 .build();
         OAuth2AccessToken accessToken = new OAuth2AccessToken(
                 OAuth2AccessToken.TokenType.BEARER, "machine-token", Instant.now(), Instant.now().plusSeconds(60));

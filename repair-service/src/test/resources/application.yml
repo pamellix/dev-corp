@@ -10,6 +10,11 @@ spring:
       ddl-auto: validate
   flyway:
     enabled: true
+  rabbitmq:
+    host: 127.0.0.1
+    port: 5672
+    username: clinic
+    password: test-rabbitmq-password
   security:
     oauth2:
       resourceserver:
@@ -18,7 +23,7 @@ spring:
       client:
         provider:
           keycloak:
-            token-uri: http://127.0.0.1:8083/realms/clinic/protocol/openid-connect/token
+            token-uri: http://127.0.0.1:8085/realms/clinic/protocol/openid-connect/token
         registration:
           clinic-notify:
             provider: keycloak
@@ -33,8 +38,25 @@ clinic:
   read-timeout: 200ms
   retry-budget: 1s
   retry-wait: 10ms
+  retry-reserve: 1ms
+  retry-max-wait: 50ms
+  retry-jitter: 0
   seed: false
   otlp-traces-endpoint: ""
+  outbox:
+    relay:
+      enabled: false
+  notification-delivery:
+    enabled: false
+  resilience:
+    window-size: 10
+    minimum-calls: 5
+    failure-threshold-percent: 50
+    open-wait: 10s
+    half-open-calls: 2
+    max-concurrent-calls: 4
+    limit-for-period: 1000
+    limit-refresh-period: 1s
 
 management:
   server:

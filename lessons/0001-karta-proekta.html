@@ -47,12 +47,12 @@
     <p>Один большой процесс спрятал бы сеть. Здесь сеть настоящая: у каждой программы свой порт, свой журнал и свой таймаут. Таймаут — сколько мы готовы ждать ответа, и не дольше.</p>
     <div class="flow" aria-label="Кто кого вызывает">
       <div>Сотрудник, curl или другой клиент</div>
-      <div class="arrow">http://127.0.0.1:8080 · Keycloak OAuth, cookie SESSION, Redis</div>
+      <div class="arrow">http://127.0.0.1:8088 · Keycloak :8085, SCG TokenRelay, cookie SESSION, Redis</div>
       <div>Дверь, модуль <code>gateway</code>. Заявок не хранит.</div>
       <div class="arrow">http://127.0.0.1:8081 · Bearer JWT (user token)</div>
       <div>Заявки, модуль <code>repair-service</code>. Хозяин Postgres.</div>
-      <div class="arrow">после APPROVED · http://127.0.0.1:8082 · JWT service account</div>
-      <div>Письма, модуль <code>notify-service</code>. Память процесса, без базы.</div>
+      <div class="arrow">после APPROVED · relay HTTP :8082 + RabbitMQ audit</div>
+      <div>Письма, модуль <code>notify-service</code>. Postgres (схема notify), inbox/DLQ.</div>
     </div>
     <table>
       <thead>
@@ -61,7 +61,7 @@
       <tbody>
         <tr>
           <td>Дверь</td>
-          <td>8080</td>
+          <td>8088</td>
           <td><a href="../gateway/src/main/java/ru/clinic/repairs/gateway/GatewayApplication.java">GatewayApplication</a></td>
           <td>Вход, сессия, передача вызова дальше</td>
         </tr>
@@ -81,10 +81,11 @@
     </table>
     <p class="term"><b>Модуль</b> — отдельная папка со своим <code>pom.xml</code>. Общий родитель <code>pom.xml</code> в корне только перечисляет четыре модуля: <code>common</code>, <code>notify-service</code>, <code>repair-service</code>, <code>gateway</code>. <code>common</code> сам не слушает порт: это библиотека, её подключают трое остальных.</p>
     <p class="term"><b>Spring Boot</b> — способ запустить Java-программу, которая уже умеет принимать HTTP, читать <code>application.yml</code> и поднимать встроенный сервер. Класс с <code>main</code> помечен <code>@SpringBootApplication</code>. Версия в этом проекте — 4.1.2, язык — Java 21.</p>
-    <p class="term"><b>Контроллер</b> — класс, чьи методы привязаны к адресам. <code>@GetMapping("/api/repairs")</code> значит: на GET этого пути вызови этот метод. Список адресов двери записан явно в <a href="../gateway/src/main/java/ru/clinic/repairs/gateway/api/RepairGatewayController.java">RepairGatewayController</a>. Адрес сервиса заявок берётся из настройки, не из текста запроса: браузер не может подменить, куда дверь пойдёт.</p>
+    <p class="term"><b>Маршрут шлюза</b> — белый список в <code>gateway/.../application.yml</code>: только <code>/api/repairs/**</code> к <code>repair-service</code>, фильтр <code>TokenRelay=</code>. BFF-ручки — <a href="../gateway/src/main/java/ru/clinic/repairs/gateway/api/SessionController.java">SessionController</a>.</p>
+    <details><summary>Исторический срез</summary><p>Раньше проксирование делал сервлетный <code>RepairGatewayController</code> на порту 8080.</p></details>
     <p>Проверка «процесс жив» и «процесс готов работать»:</p>
     <ul>
-      <li>дверь: <code>/livez</code> и <code>/readyz</code> на 8080. Оба просто отвечают «ready». Соседа они не опрашивают. Иначе сломанные заявки пометили бы мёртвой и дверь.</li>
+      <li>дверь: <code>/livez</code> и <code>/readyz</code> на 8088; <code>readyz</code> пингует Redis.</li>
       <li>заявки: <code>/livez</code> отвечает «жива». <code>/readyz</code> делает <code>SELECT 1</code> к базе. База не открылась — ответ 503.</li>
       <li>письма: и <code>/livez</code>, и <code>/readyz</code> есть, оба ничего не проверяют. Пособие упоминает у писем только <code>/livez</code>; в коде есть оба.</li>
     </ul>
@@ -92,10 +93,10 @@
     <h2 id="put">Путь одной заявки</h2>
     <p>Это кусок, который стоит уметь пересказать. Закрой страницу на минуту после чтения и пройди шаги вслух.</p>
     <ol>
-      <li>Регистратор на <code>8080</code> уходит на Keycloak (Authorization Code). Пароль не в API двери. <a href="../gateway/src/main/java/ru/clinic/repairs/gateway/config/SecurityConfig.java">SecurityConfig</a> — <code>oauth2Login</code>; <a href="../gateway/src/main/java/ru/clinic/repairs/gateway/api/SessionController.java">SessionController</a> — <code>/api/me</code>, <code>/api/csrf</code>, без <code>login</code>.</li>
+      <li>Регистратор на <code>8088</code> → Keycloak :8085. <a href="../gateway/src/main/java/ru/clinic/repairs/gateway/config/SecurityConfig.java">SecurityConfig</a> (WebFlux); <a href="../gateway/src/main/java/ru/clinic/repairs/gateway/api/SessionController.java">SessionController</a> — <code>/api/me</code>, <code>/api/csrf</code>.</li>
       <li>Браузер приносит cookie <code>SESSION</code>; токены в Redis. HttpOnly, скрипт access token не читает.</li>
       <li>Перед действием клиент читает <code>GET /api/csrf</code> и присылает второй секрет заголовком, имя которого пришло в ответе. Без него дверь отвечает 403 и в заявки не ходит.</li>
-      <li>Создание: филиал, оборудование, поломка, место, <code>Idempotency-Key</code>. Дверь пересылает на 8081; Bearer — <code>BearerTokenRelayInterceptor</code> в SecurityConfig, не контроллер.</li>
+      <li>Создание: филиал, оборудование, поломка, место, <code>Idempotency-Key</code>. SCG с <code>TokenRelay=</code> на 8081; в той же транзакции — outbox.</li>
       <li>Сервис заявок в одном методе <code>create</code> класса <a href="../repair-service/src/main/java/ru/clinic/repairs/repair/app/RepairTransactions.java">RepairTransactions</a> пишет строку заявки, строку истории и пометку «на это оборудование уже есть открытая заявка». Номер вида <code>REP-1100</code> берётся из счётчика в базе.</li>
       <li>Руководитель вызывает переход в <code>APPROVED</code>. Метод <code>transition</code> меняет статус и дописывает историю. Уже после сохранения <a href="../repair-service/src/main/java/ru/clinic/repairs/repair/app/RepairApplicationService.java">RepairApplicationService</a> зовёт письма.</li>
       <li>Мастер проводит <code>APPROVED</code> → <code>IN_PROGRESS</code> → <code>DONE</code>. На конечном статусе пометка «оборудование занято» удаляется.</li>
@@ -125,13 +126,13 @@
         <tr><th>Кто</th><th>Имя</th><th>Пароль</th><th>Что может</th></tr>
       </thead>
       <tbody>
-        <tr><td>Регистратор</td><td><code>receptionist</code></td><td><code>desk123</code></td><td>Создать заявку</td></tr>
-        <tr><td>Руководитель</td><td><code>lead</code></td><td><code>lead123</code></td><td>Согласовать или отклонить</td></tr>
-        <tr><td>Мастер</td><td><code>technician</code></td><td><code>tech123</code></td><td>Взять в работу и закрыть</td></tr>
-        <tr><td>Администратор</td><td><code>admin</code></td><td><code>admin123</code></td><td>Отменить. Согласовать не может</td></tr>
+        <tr><td>Регистратор</td><td><code>receptionist</code></td><td>пароль из <code>.env</code></td><td>Создать заявку</td></tr>
+        <tr><td>Руководитель</td><td><code>lead</code></td><td>пароль из <code>.env</code></td><td>Согласовать или отклонить</td></tr>
+        <tr><td>Мастер</td><td><code>technician</code></td><td>пароль из <code>.env</code></td><td>Взять в работу и закрыть</td></tr>
+        <tr><td>Администратор</td><td><code>admin</code></td><td>пароль из <code>.env</code></td><td>Отменить. Согласовать не может</td></tr>
       </tbody>
     </table>
-    <p>Пароли сотрудников — учётки Keycloak realm <code>clinic</code> (учебные). Дверь их не хранит. Локальные demo-secret OAuth-клиентов — <code>infra/dev-env.sh</code> и realm; боевые секреты задают переменными, <code>.env</code> в git не кладут.</p>
+    <p>Пароли сотрудников — Keycloak realm <code>clinic</code>, значения только в <code>.env</code> (<code>init-local-env.sh</code> не перезаписывает файл). Локально: <code>grep CLINIC_DEMO_USER_PASSWORD .env</code>. Рассинхрон томов — <a href="../docs/local-secrets-and-volumes.md">local-secrets-and-volumes.md</a>.</p>
     <p>Первая проверка на двери: человек вошёл. Дверь не знает, можно ли ему согласовывать. Чужому без входа она отвечает 401 «Нужно войти».</p>
     <p>Вторая проверка у хозяина данных. Над методами <a href="../repair-service/src/main/java/ru/clinic/repairs/repair/api/RepairController.java">RepairController</a> стоят пометки <code>@PreAuthorize</code>:</p>
     <ul>
@@ -176,14 +177,14 @@
     <p>Ждать одно письмо можно 800 миллисекунд, соединиться — 400. На все попытки отведено 2,5 секунды, пауза между ними 120 миллисекунд. Цифры — блок <code>clinic</code> в настройке заявок. Логика — <a href="../repair-service/src/main/java/ru/clinic/repairs/repair/app/NotifyRetry.java">NotifyRetry</a>. Библиотека — <a href="https://resilience4j.readme.io/docs/retry">Resilience4j Retry</a>: <code>maxAttempts(2)</code> считает и первую попытку, то есть запасной заход ровно один.</p>
     <p>Повторяются обрыв и ответы 429, 502, 503, 504. Ответ 500 и обычная ошибка клиента не повторяются: второй заход не починит чужой дефект. Повтор ещё и не начнётся, если до паузы в 120 мс бюджет времени уже выбран.</p>
     <p>Сервис писем специально медленный на первом заходе с новым ключом: сон 1500 мс в <a href="../notify-service/src/main/java/ru/clinic/repairs/notify/NotifyService.java">NotifyService</a>, настройка <code>first-delay</code>. Это учебная поломка вместо отдельной утилиты, которая рвёт сеть. Первая попытка не укладывается в 800 мс. Вторая приходит уже вторым заходом и проходит сразу. Опоздавший первый поток видит, что ключ принят, и пишет в журнал «долгий вызов опоздал». Ключ повтора письма — идентификатор заявки, поэтому второе уведомление не заводится. Память писем живёт в процессе: после перезапуска принятые ключи пропадают.</p>
-    <p>Дверь заявки не повторяет. Она ждёт ответ до 5 секунд. Если ответа нет, отдаёт 502 и просит проверить заявку: статус мог уже сохраниться, поэтому дверь не обещает, что «ничего не изменилось». Текст в <code>RepairGatewayController</code>.</p>
+    <p>Дверь не повторяет; таймаут ответа 4 с на SCG → 502 (<code>ClinicUpstreamErrorWebExceptionHandler</code>). Письмо догоняет <code>NotificationDeliveryRelay</code> с retry и <code>NotifyProtection</code>.</p>
 
     <h2 id="zhurnal">Журнал и счётчики</h2>
     <p>Номер запроса, заголовок <code>X-Request-ID</code>, — один UUID на весь путь, чтобы три журнала искались одной фразой. Кривой, пустой или повторенный заголовок программа заменяет своим. Код — <a href="../common/src/main/java/ru/clinic/repairs/common/RequestIds.java">RequestIds</a> и фильтр <a href="../common/src/main/java/ru/clinic/repairs/common/RequestCorrelationFilter.java">RequestCorrelationFilter</a>. Фильтр стоит раньше проверки входа, поэтому отказ тоже попадает в журнал. Тот же <code>requestId</code> кладётся в JSON ошибки.</p>
     <p class="term"><b>Трасса</b> — общий номер пути через несколько программ. Заголовок <code>traceparent</code> описан стандартом <a href="https://www.w3.org/TR/trace-context/">W3C Trace Context</a>: версия <code>00</code>, 32 шестнадцатеричных знака общего номера, 16 знаков номера куска, флаги. Нулевой номер стандарт запрещает, <code>TraceContext</code> его не принимает. В журнал это попадает как <code>request=… trace=… span=… parent=…</code>.</p>
     <p><code>trace</code> одинаковый на двери, в заявках и в письмах. <code>span</code> — номер куска работы на этом процессе, у каждого свой. На исходящем вызове <a href="../common/src/main/java/ru/clinic/repairs/common/CorrelationInterceptor.java">CorrelationInterceptor</a> оставляет общий номер и ставит новый номер куска. У следующего процесса <code>parent</code> — как раз номер того куска, которым предыдущий сделал вызов. Свой <code>span</code> процесса в чужой запрос не копируется. Копия трассы уходит в Tempo фоном, через <a href="../common/src/main/java/ru/clinic/repairs/common/TraceExport.java">TraceExport</a>. Мёртвый сборщик заявку не держит.</p>
     <p class="term"><b>Метрика</b> — счётчик, который можно спросить у программы. Счётчики заявок — <a href="../repair-service/src/main/java/ru/clinic/repairs/repair/app/RepairMetrics.java">RepairMetrics</a>. В коде это <code>clinic.repairs.opened</code>, <code>clinic.repairs.transitions</code> (метка <code>to</code> — новый статус) и <code>clinic.notify.calls</code> (метка <code>result</code> — <code>success</code> или <code>failure</code>). Наружу, в формате Prometheus, пособие называет их <code>clinic_repairs_opened_total</code>, <code>clinic_repairs_transitions_total</code> и <code>clinic_notify_calls_total</code>. Номер заявки в метрики не кладётся: иначе на каждую заявку заводилась бы новая кривая.</p>
-    <p>Смотреть их здесь, не на двери сотрудника: <code>http://127.0.0.1:9081/actuator/prometheus</code>. Порт 9081 слушает только этот компьютер. У двери служебный порт 9080, у писем 9082. Адрес <code>http://127.0.0.1:8080/actuator/prometheus</code> метрик сотруднику не отдаёт: без входа 401, со входом 403.</p>
+    <p>Метрики: <code>9081</code> repair, <code>9088</code> gateway, <code>9082</code> notify — только localhost. SLO и алерты — <code>docs/pka-adaptation.md</code>.</p>
 
     <h2 id="papki">Где какой файл</h2>
     <p>Пакет в Java — папка, в которую разложены классы. У заявок четыре слоя, и это удобная карта чтения.</p>
@@ -218,7 +219,7 @@
     <ol>
       <li><a href="../repair-service/src/main/java/ru/clinic/repairs/repair/domain/RepairWorkflow.java">RepairWorkflow</a> — какие шаги вообще бывают</li>
       <li><a href="../repair-service/src/main/java/ru/clinic/repairs/repair/app/RepairApplicationService.java">RepairApplicationService</a> — сначала база, потом письмо</li>
-      <li><a href="../gateway/src/main/java/ru/clinic/repairs/gateway/api/RepairGatewayController.java">RepairGatewayController</a> — дверь без правил статуса</li>
+      <li><a href="../gateway/src/main/resources/application.yml">gateway/application.yml</a> — маршрут TokenRelay</li>
       <li><a href="../common/src/main/java/ru/clinic/repairs/common/RequestCorrelationFilter.java">RequestCorrelationFilter</a> — общий номер в трёх журналах</li>
       <li><a href="../Dockerfile">Dockerfile</a> — как это упаковали бы в три образа</li>
     </ol>
@@ -340,7 +341,7 @@ export PATH="$JAVA_HOME/bin:$PATH"
     <p>Закрой шпаргалку и скажи это вслух. Потом открой образец и отметь, какое место пропустил. Образец можно почти дословно, но лучше своими словами: так видно, что осталось чужим.</p>
     <details class="speech">
       <summary>Образец на три минуты</summary>
-      <p>Это внутренние заявки на ремонт для сети клиник. Регистратор создаёт, руководитель согласует, мастер двигает статус, администратор отменяет. Три программы Spring Boot. Сотрудник видит только дверь на порту 8080. Дверь держит сессию и CSRF и не содержит правил статуса. Правила в <code>RepairWorkflow</code>, запись в базе в <code>RepairTransactions</code>, и база только у сервиса заявок.</p>
+      <p>Три программы Spring Boot. Дверь WebFlux на 8088: сессия, CSRF, TokenRelay. Заявки в Postgres + outbox; notify — HTTP relay и audit из RabbitMQ. Подробнее: <code>docs/pka-adaptation.md</code>.</p>
       <p>Согласование сохраняется до письма. Письмо уходит отдельным вызовом, с ожиданием 800 мс и одной повторной попыткой. Первый вызов специально медленный, второй проходит, опоздавший первый не создаёт второе уведомление. Если письмо умерло, статус <code>APPROVED</code> остаётся, а <code>notificationState</code> становится <code>PENDING</code>.</p>
       <p>Один номер <code>trace</code> пишется в три журнала. Счётчики лежат на <code>127.0.0.1:9081</code>, без номера заявки. Выпуск описан в <code>Dockerfile</code>: сначала сервис с миграциями, готовность через <code>/readyz</code>, при неудаче оставляем прежний тег.</p>
     </details>

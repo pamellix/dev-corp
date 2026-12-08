@@ -2,7 +2,7 @@
 
 Это пособие для одного чтения. Код уже написан. Ваша задача — открыть указанные файлы и своими словами рассказать, зачем каждый кусок.
 
-Курс: «Проектирование корпоративных приложений», https://lms.ctutp.ru/lms/courses/3clnvjvlns. Дальше модулей страница курса без входа не открывается. Темы курса перенесены в этот проект: данные, вход и роли, одна дверь для сотрудника, журнал и метрики, повтор при сбое, согласованность статусов, выпуск.
+Курс: «Проектирование корпоративных приложений», https://lms.ctutp.ru/lms/courses/3clnvjvlns. Требования сверяйте с дайджестом `cura-ddd/pka-study/01-pka-digest.md`, а не с полными папками `05-…`/`10-…` книжного стенда — **точное совпадение с проверкой LMS не обещается**. Карта переноса работ 5, 7, 8, 9, 10 по фактическому коду: [pka-adaptation.md](pka-adaptation.md).
 
 ## Одно предложение
 
@@ -12,26 +12,20 @@
 
 Откройте терминал в корне репозитория. Нужны Java 21, Docker, `redis-cli`, `curl`.
 
-Postgres: `127.0.0.1:5432`, БД/пользователь `clinic`, пароль по умолчанию `clinic` (compose, `application.yml`, скрипт импорта). Переопределение: `export CLINIC_DB_PASSWORD=…` до `./infra-up.sh`, импорта и `./run.sh`.
+Секреты задаются через `.env` (см. `./scripts/init-local-env.sh` — **не перезаписывает** существующий файл). `infra/dev-env.sh` подхватывает `.env` перед `infra-up.sh` и `run.sh`. Postgres: `127.0.0.1:5432`, БД/пользователь `clinic`, пароль `CLINIC_DB_PASSWORD`. Том Docker **помнит** пароль первой инициализации.
 
 ```bash
-export CLINIC_GATEWAY_CLIENT_SECRET=clinic-gateway-secret
-./infra-up.sh    # Redis :6379, Postgres :5432, Keycloak :8083 — без удаления тома Postgres
-./run.sh         # три приложения; импорт H2 не вызывается
+./scripts/init-local-env.sh   # один раз, если нет .env
+./infra-up.sh                 # Redis :6379, Postgres :5432, Keycloak :8085
+./infra/obs-up.sh             # RabbitMQ + observability (для метрик/алертов/outbox)
+./run.sh                      # импорт H2 не вызывается
 ```
 
-`run.sh` собирает jar и ждёт `готов` на `:8082`, `:8081/readyz`, `:8080/livez`. Остановка только приложений: `./stop.sh`. Полный стек наблюдаемости — `docker compose -f docker-compose.lab9.yml` (см. `docs/lab9-keycloak-grafana.md`).
+`run.sh` ждёт `:8082/livez`, `:8081/readyz`, `:8088/livez`. Остановка Java: `./stop.sh`.
 
-Вход сотрудника: `http://127.0.0.1:8080` → Keycloak. **Пароль не передаётся в API двери** — только на форме Keycloak. Учётки realm `clinic`:
+Вход сотрудника: `http://127.0.0.1:8088` → Keycloak на `:8085`. **Пароль не передаётся в API двери** — только на форме Keycloak. Имена в realm `clinic`: `receptionist`, `lead`, `technician`, `admin`; общий пароль из `CLINIC_DEMO_USER_PASSWORD` в `.env` (после `render-realm.sh`, не коммитьте).
 
-| Кто входит | Имя | Пароль (Keycloak) | Что может |
-| --- | --- | --- | --- |
-| Регистратор | `receptionist` | `desk123` | Создать заявку |
-| Руководитель | `lead` | `lead123` | Согласовать или отклонить |
-| Мастер | `technician` | `tech123` | Взять в работу и закрыть |
-| Администратор | `admin` | `admin123` | Отменить, не согласовывает |
-
-Служебная роль `NOTIFY_CALLER` — у service account клиента `clinic-notify`, не у людей.
+Служебная роль `NOTIFY_CALLER` — у service account `clinic-notify`, не у людей.
 
 Журналы: `.run/gateway.log`, `.run/repair.log`, `.run/notify.log`.
 
@@ -46,11 +40,11 @@ export CLINIC_GATEWAY_CLIENT_SECRET=clinic-gateway-secret
 | Репетиция | `…/import-h2-to-postgres.sh rehearse` | Throwaway Postgres `:55432`, БД `clinic_h2_migrate`; успех — `REHEARSAL_OK` |
 | Импорт | `…/import-h2-to-postgres.sh import --confirm-target=clinic` | `CLINIC_PG_*` (default `127.0.0.1:5432/clinic`); успех — `IMPORT_OK` |
 
-Безопасный порядок для **пустой** рабочей БД `clinic`: `./stop.sh` → `./infra-up.sh` → **импорт до первого запуска `repair-service`** → `./run.sh`. Если `repair-service` уже стартовал и `repair_request` не пуст (в т.ч. после `DemoDataSeeder`), импорт **отказывается** (`target already contains repair_request rows`) — это не «живая» миграция и не перезапись. Повторный `import` в ту же БД с данными тоже откажет. `./run.sh` импорт не вызывает.
+Безопасный порядок для **пустой** рабочей БД `clinic`: `./stop.sh` → `source infra/dev-env.sh` (пароль = том Postgres) → `./infra-up.sh` → **импорт до первого `repair-service`** → `./run.sh`. См. [local-secrets-and-volumes.md](local-secrets-and-volumes.md). Если `repair-service` уже стартовал и `repair_request` не пуст (в т.ч. после `DemoDataSeeder`), импорт **отказывается** (`target already contains repair_request rows`) — это не «живая» миграция и не перезапись. Повторный `import` в ту же БД с данными тоже откажет. `./run.sh` импорт не вызывает.
 
 Переменные: `CLINIC_H2_FILE` (prefix, default `data/repair`), `CLINIC_DB_PASSWORD`, `CLINIC_PG_HOST/PORT/DB/USER`.
 
-**Сказать преподавателю:** «Postgres по умолчанию с паролем `clinic`. Старый H2 переносим отдельной командой в пустую `clinic`, до сидера заявок.`
+**Сказать преподавателю:** «Пароль Postgres в `.env`; том помнит первую инициализацию. H2 — отдельный импорт в пустую `clinic` до сидера.»
 
 ## Пять частей
 
@@ -58,32 +52,34 @@ export CLINIC_GATEWAY_CLIENT_SECRET=clinic-gateway-secret
 
 ```text
 сотрудник
-   │  http://127.0.0.1:8080
+   │  http://127.0.0.1:8088
    ▼
-дверь (gateway) ──Redis──► сессия (токены), cookie SESSION
-   │  http://127.0.0.1:8081   Bearer JWT из сессии (BearerTokenRelayInterceptor)
+дверь (gateway, WebFlux SCG) ──Redis──► сессия, cookie SESSION, фильтр TokenRelay=
+   │  http://127.0.0.1:8081   Bearer JWT из сессии
    ▼
-заявки (repair-service) ──Postgres──►  Docker :5432 / clinic
-   │  http://127.0.0.1:8082   client credentials clinic-notify
-   ▼
-уведомления (notify-service)   памяти, без базы
+заявки (repair-service) ──Postgres──► outbox_events + заявки
+   │  RabbitMQ repairs.domain.v1          асинхронный relay OutboxRelay
+   ▼                                      ▼
+уведомления (notify-service) ◄── audit/inbox в Postgres (схема notify)
+   ▲
+   └── HTTP POST (OAuth client credentials), relay PENDING→SENT
 ```
 
 Порт — номер двери на компьютере. `127.0.0.1` значит «только этот компьютер».
 
 | Часть | Порт | Класс, с которого она стартует | Зачем |
 | --- | --- | --- | --- |
-| Дверь | 8080 | `gateway/src/main/java/ru/clinic/repairs/gateway/GatewayApplication.java` | Вход сотрудника, сессия, передача вызова дальше |
-| Заявки | 8081 | `repair-service/src/main/java/ru/clinic/repairs/repair/RepairApplication.java` | Единственный владелец данных |
-| Уведомления | 8082 | `notify-service/src/main/java/ru/clinic/repairs/notify/NotifyApplication.java` | Соседний сервис, который иногда отвечает медленно |
+| Дверь | 8088 | `gateway/.../GatewayApplication.java` | BFF: OAuth, Redis, SCG `TokenRelay=` к `/api/repairs/**` |
+| Заявки | 8081 | `repair-service/.../RepairApplication.java` | Владелец заявок, outbox, retry/защита notify |
+| Уведомления | 8082 | `notify-service/.../NotifyApplication.java` | HTTP-письма + audit-потребитель RabbitMQ |
 
 Служебные адреса для проверки «процесс жив» и «процесс готов принимать работу»:
 
-- дверь: `http://127.0.0.1:8080/livez` и `http://127.0.0.1:8080/readyz`
+- дверь: `http://127.0.0.1:8088/livez` и `http://127.0.0.1:8088/readyz` (readiness смотрит Redis)
 - заявки: `http://127.0.0.1:8081/livez` и `http://127.0.0.1:8081/readyz` (готовность делает `SELECT 1` к базе)
 - уведомления: `http://127.0.0.1:8082/livez`
 
-Готовность двери не смотрит на заявки. Если сосед лежит, дверь всё равно отвечает «я сама запущена». Иначе одна сломанная программа пометила бы мёртвой всю систему. Это в `gateway/src/main/java/ru/clinic/repairs/gateway/api/SessionController.java` (методы `livez` и `readyz`) и в `repair-service/src/main/java/ru/clinic/repairs/repair/api/ProbeController.java`.
+Готовность двери не смотрит на заявки. Это в `gateway/.../SessionController.java` и `repair-service/.../ProbeController.java`.
 
 **Сказать преподавателю:** «Три процесса, не один большой. Так видно настоящий сетевой вызов, общий номер запроса и таймаут. База только у сервиса заявок.»
 
@@ -105,9 +101,9 @@ export CLINIC_GATEWAY_CLIENT_SECRET=clinic-gateway-secret
 Путь, который нужно уметь рассказать:
 
 1. Регистратор открывает дверь и уходит на Keycloak (Authorization Code). Токены попадают в Redis; браузер видит cookie `SESSION` и CSRF. Вход и роли: `gateway/.../SecurityConfig.java` (`oauth2Login`, роли из `realm_access`). Профиль сессии: `SessionController` (`/api/me`, `/api/csrf` — без приёма пароля).
-2. Регистратор создаёт заявку. Дверь пересылает JSON в repair-service; Bearer подставляет `BearerTokenRelayInterceptor` в `SecurityConfig`, не контроллер. Явные маршруты: `RepairGatewayController.java`.
-3. Сервис заявок пишет строку в базу, строку в историю и пометку «на это оборудование уже есть открытая заявка». Всё это один метод `create` в `repair-service/src/main/java/ru/clinic/repairs/repair/app/RepairTransactions.java`. Номер вида `REP-1100` берётся из счётчика в базе.
-4. Руководитель вызывает переход в `APPROVED`. Метод `transition` в том же файле меняет статус и дописывает историю. Потом, уже после сохранения, `repair-service/src/main/java/ru/clinic/repairs/repair/app/RepairApplicationService.java` зовёт уведомления.
+2. Регистратор создаёт заявку. Дверь проксирует `/api/repairs/**` через Spring Cloud Gateway с `TokenRelay=` (`gateway/.../application.yml`). API двери для сотрудника: `SessionController` (`/api/csrf`, `/api/me`).
+3. Сервис заявок пишет строку, историю, слот оборудования и **строку outbox** в одной транзакции `create` в `RepairTransactions.java`.
+4. Руководитель переводит в `APPROVED`: `transition` фиксирует статус, `notificationState=PENDING`, пишет outbox `status_changed`. **Синхронного** вызова notify в HTTP-запросе нет — доставку делает `NotificationDeliveryRelay` (фон, OAuth HTTP).
 5. Мастер переводит `APPROVED` → `IN_PROGRESS` → `DONE`. Когда статус конечный (`REJECTED`, `DONE`, `CANCELLED`), пометка «оборудование занято» снимается. Следующую заявку на тот же аппарат можно подать.
 
 При первом пустом запуске две учебные заявки кладёт `repair-service/src/main/java/ru/clinic/repairs/repair/app/DemoDataSeeder.java`: принтер регистратуры `REP-1000` и автоклав `REP-1001`. Если в базе уже есть строки, он ничего не добавляет.
@@ -121,6 +117,7 @@ export CLINIC_GATEWAY_CLIENT_SECRET=clinic-gateway-secret
 - `repair-service/src/main/resources/db/migration/V1__create_repair.sql` — таблицы заявок, истории, ключей повтора и «оборудование занято».
 - `repair-service/src/main/resources/db/migration/V2__add_location.sql` — новая колонка «где стоит». Старые строки остаются годными: поле можно не заполнять.
 - `repair-service/src/main/resources/db/migration/V3__align_postgres_schema.sql` — `version` с backfill и `NOT NULL DEFAULT 0`, ключ `id` как UUID (как в работе 1 курса).
+- `repair-service/src/main/resources/db/migration/V4__outbox_events.sql` — transactional outbox (работа 10 курса, адаптация).
 
 Настройка `ddl-auto: validate` в `repair-service/src/main/resources/application.yml` значит: сверка классов с уже созданными таблицами. Если класс и таблица разъехались, программа не стартует, а не чинит базу молча.
 
@@ -140,7 +137,7 @@ export CLINIC_GATEWAY_CLIENT_SECRET=clinic-gateway-secret
 
 Роль — подпись к человеку: регистратор, руководитель, мастер, администратор. Подпись проверяется дважды, и это нарочно.
 
-Первая проверка на двери: человек вошёл. Дверь не знает, можно ли этому человеку согласовывать. Настройка: `gateway/src/main/java/ru/clinic/repairs/gateway/config/SecurityConfig.java`. Чужому без входа дверь отвечает 401 «Нужно войти».
+Первая проверка на двери: человек вошёл. Настройка: `gateway/.../SecurityConfig.java` (`SecurityWebFilterChain`, WebFlux). Чужому без входа — 401 JSON.
 
 Вторая проверка у владельца данных. Над методами стоят аннотации `@PreAuthorize` в `repair-service/src/main/java/ru/clinic/repairs/repair/api/RepairController.java`:
 
@@ -160,7 +157,7 @@ CSRF на двери остаётся: `GET /api/csrf`, заголовок `X-XS
 
 Машинный вызов в notify: `repair-service` берёт токен client credentials (`clinic-notify`, роль `NOTIFY_CALLER`) через `NotifyClientCredentialsInterceptor`. Notify проверяет audience `notify-service` и `@PreAuthorize("hasRole('NOTIFY_CALLER')")` в `NotifyController`.
 
-Учебные client secret совпадают с `infra/keycloak/clinic-realm.json` и yaml; в бою — переменные `CLINIC_GATEWAY_CLIENT_SECRET`, `CLINIC_NOTIFY_CLIENT_SECRET`. Подробнее: `docs/gateway-oauth-validation.md`.
+Секреты OAuth и пароли — только `${CLINIC_*}` из `.env` (realm рендерится `render-realm.sh`). Подробнее: `docs/gateway-oauth-validation.md`.
 
 **Сказать преподавателю:** «Дверь — BFF: OAuth code, Redis, CSRF. К заявкам — user JWT. К письмам — отдельный service token, не пароль человека.»
 
@@ -180,29 +177,33 @@ CSRF на двери остаётся: `GET /api/csrf`, заголовок `X-XS
 
 После согласования там есть строки `clinic_repairs_transitions_total` и `clinic_notify_calls_total`. После создания заявки появляется `clinic_repairs_opened_total`. Номер заявки в метрики не кладётся: иначе на каждую заявку заводилась бы новая кривая, и хранилище раздулось бы.
 
-Адрес `9081` слушает только `127.0.0.1`. На двери `http://127.0.0.1:8080/actuator/prometheus` метрик нет: без входа 401, со входом 403.
+Адрес `9081` слушает только `127.0.0.1`. На бизнес-порту двери `8088` Prometheus не отдаётся; scrape только с `127.0.0.1:9088`.
 
-**Сказать преподавателю:** «Один `trace` в трёх журналах и в Tempo. Журналы ещё читает Loki, метрики снимает Prometheus, все три источника открыты в Grafana. Номера заявки в метриках нет. Если Tempo лежит, заявка всё равно сохраняется: отправка трассы идёт фоном.»
+SLO чтения заявок (работа 7): дашборд `clinic-repair-read-slo`, правила в `infra/prometheus/alerts.yml`, Alertmanager на `:9093`. Проверка конфигов: `./scripts/validate-observability.sh`.
 
-## Повтор и таймаут
+**Сказать преподавателю:** «Один `trace` в трёх журналах и в Tempo; SLI на GET `/api/repairs`, цель 99,5% быстрее 500 ms. Номера заявки в метриках нет.»
 
-Таймаут — сколько мы готовы ждать ответа. Повтор — ещё одна попытка, если ответ не пришёл или сосед сам попросил подождать.
+## Повтор, предохранители и доставка письма
 
-Ждать уведомление можно 800 миллисекунд, соединиться — 400. Бюджет на все попытки — 2,5 секунды, между попытками пауза 120 миллисекунд. Цифры: `repair-service/src/main/resources/application.yml`, блок `clinic`. Логика попыток: `repair-service/src/main/java/ru/clinic/repairs/repair/app/NotifyRetry.java`. Повторяются обрыв и ответы 429, 502, 503, 504. Ответ 500 и обычные ошибки клиента не повторяются: повтор не починит чужой дефект.
+Настройки в `repair-service/.../application.yml` (`clinic.*`, `clinic.resilience.*`). Цепочка исходящего HTTP к notify: **rate limiter → bulkhead → circuit breaker → retry** (`NotifyProtection`, затем `NotifyRetry` в `NotifyClient`). Таймауты: connect 400 ms, read 800 ms; retry-budget 2600 ms; до **2 попыток**; повтор при 429/502/503/504 и сетевых сбоях.
 
-Сервис уведомлений специально медленный на первом заходе: `notify-service/src/main/java/ru/clinic/repairs/notify/NotifyService.java`, поле `first-delay: 1500ms` в его `application.yml`. Первая попытка не укладывается в 800 миллисекунд. Вторая проходит сразу. Опоздавший первый вызов видит, что уведомление уже принято, и пишет в журнал «долгий вызов опоздал». Ключ повтора — идентификатор заявки, поэтому второе письмо не заводится.
+Учебная задержка: `notify-service` `first-delay: 1500ms` — первая попытка не укладывается в read-timeout, вторая проходит; `Idempotency-Key` = id заявки.
 
-Дверь заявки не повторяет. Она ждёт ответ сервиса заявок до 5 секунд (`read-timeout: 5s` в `gateway/src/main/resources/application.yml`). Если ответа нет, дверь отдаёт 502 и просит проверить заявку. Текст в `RepairGatewayController`: статус мог уже сохраниться, поэтому дверь не обещает, что «ничего не изменилось».
+Согласование **не ждёт** письмо в том же HTTP-запросе: `RepairApplicationService.transition` только коммитит данные; `NotificationDeliveryRelay` шлёт POST с OAuth и переводит `notificationState` `PENDING` → `SENT`.
 
-**Сказать преподавателю:** «Повтор только у вызова уведомления, максимум две попытки. Дверь не повторяет, потому что не знает, успела ли запись сохраниться. Медленный первый вызов — учебная поломка вместо отдельной утилиты Toxiproxy.»
+Дверь к заявкам не повторяет; `response-timeout: 4s` на маршруте SCG; обрыв → **502** (`ClinicUpstreamErrorWebExceptionHandler`).
+
+В курсе (работа 9) опциональное «чтение рекомендаций» деградирует в ответе `degraded=true`. Здесь согласование **критично** — пустой «успех» в API списка заявок не подменяет отказ письма; см. [pka-adaptation.md](pka-adaptation.md).
+
+**Сказать преподавателю:** «Предохранители и retry на исходящем notify. Статус APPROVED уже в базе; письмо догоняет relay. Outbox на те же события — в RabbitMQ и audit notify.»
 
 ## Почему статус — это правило согласованности
 
 Согласованность здесь значит: в базе не бывает состояния, которого процесс клиники не предусматривает, и письмо не отменяет уже принятое решение.
 
-Один местный коммит (транзакция: либо все записи этого шага сохранились, либо ни одна) держит вместе статус, строку истории и пометку «оборудование занято». Метод помечен `@Transactional` в `RepairTransactions`. Вызов уведомления стоит снаружи, в `RepairApplicationService.transition`: сначала `transactions.transition`, потом `notifyClient.send`, потом отдельная короткая запись `notificationState`.
+Транзакция `RepairTransactions` держит статус, историю, слот оборудования и **запись outbox**. Сеть (HTTP notify, RabbitMQ) — снаружи этой границы.
 
-Если письмо не ушло, согласование остаётся. Поле `notificationState` становится `PENDING`, а не откатывает `APPROVED`. Письмо — не источник правды. Источник правды — строка заявки.
+Если письмо не ушло, `APPROVED` остаётся, `notificationState` остаётся `PENDING` до успешного relay. События домена могут дойти в audit notify позже через outbox relay — отдельный канал согласованности.
 
 Два разных потерянных ответа чинятся по-разному:
 
@@ -235,9 +236,7 @@ CSRF на двери остаётся: `GET /api/csrf`, заголовок `X-XS
 
 Можно почти дословно:
 
-«Это внутренние заявки на ремонт для сети клиник. Регистратор создаёт, руководитель согласует, мастер двигает статус, администратор отменяет. Три программы Spring Boot. Сотрудник видит только дверь на порту 8080: вход через Keycloak, сессия в Redis, CSRF. К заявкам уходит JWT. Правила в `RepairWorkflow`, запись в `RepairTransactions`, Postgres только у сервиса заявок.
-
-Согласование коммитится до письма. Письмо уходит отдельным вызовом, с таймаутом 800 мс и одной повторной попыткой. Первый вызов специально медленный, второй проходит, опоздавший первый не создаёт второе уведомление. Если письмо умерло, статус `APPROVED` остаётся, а `notificationState` становится `PENDING`.
+«Три программы Spring Boot. Дверь WebFlux на 8088: Keycloak :8085, Redis, `TokenRelay` к заявкам. Postgres у repair-service, outbox V4, события в RabbitMQ, audit в notify. Согласование коммитится с `PENDING`; письмо догоняет `NotificationDeliveryRelay` с retry и предохранителями.
 
 Один номер `trace` пишется в три журнала. Метрики лежат на `127.0.0.1:9081`, без id заявки. Выпуск описан в `Dockerfile`: сначала сервис с миграциями, готовность через `/readyz`, при неудаче оставляем прежний тег.»
 
@@ -245,7 +244,7 @@ CSRF на двери остаётся: `GET /api/csrf`, заголовок `X-XS
 
 1. `repair-service/src/main/java/ru/clinic/repairs/repair/domain/RepairWorkflow.java`
 2. `repair-service/src/main/java/ru/clinic/repairs/repair/app/RepairApplicationService.java`
-3. `gateway/src/main/java/ru/clinic/repairs/gateway/api/RepairGatewayController.java`
+3. `gateway/src/main/resources/application.yml` (маршрут `TokenRelay=`)
 4. `common/src/main/java/ru/clinic/repairs/common/RequestCorrelationFilter.java`
 5. `Dockerfile`
 
@@ -253,27 +252,31 @@ CSRF на двери остаётся: `GET /api/csrf`, заголовок `X-XS
 
 **Почему не один процесс?** Иначе нечего показать про сеть: нет чужого таймаута, нет чужого журнала, дверь неотличима от базы.
 
-**Почему дверь — обычный контроллер, а не Spring Cloud Gateway?** Контроллер читается как класс с четырьмя методами. Он делает ту же работу: один адрес для браузера, сессия, CSRF, таймаут, никакой подстановки адреса из запроса. Реактивный шлюз из курса решает ту же задачу другим API.
+<details><summary>Исторический срез (сервлетная дверь)</summary>
+
+Раньше проксирование делал `RepairGatewayController` и `BearerTokenRelayInterceptor` на порту 8080. Сейчас — Spring Cloud Gateway WebFlux и фильтр `TokenRelay=` на **8088** (как в практической № 5 курса).
+
+</details>
 
 **Почему Postgres в Docker?** Как в курсе: Flyway, UUID, `version`. Локально Postgres в compose; старый H2 остаётся в `data/` до явного переноса.
 
-**Где пароли?** Учётки людей — в Keycloak (учебные). Секреты OAuth-клиентов — в yaml/realm по умолчанию или через env; в git не кладут `.env`.
+**Где пароли?** В `.env` после `init-local-env.sh`; realm рендерится перед Keycloak. В git не кладут `.env`.
 
 **Что будет, если два руководителя нажмут «согласовать»?** Одна запись пройдёт. Вторая получит 409: либо статус уже сменился, либо версия строки не совпала.
 
 **Что будет, если уведомление так и не ответит?** Заявка останется согласованной, `notificationState` будет `PENDING`. Журнал сервиса заявок: «заявка уже согласована, уведомление не отправилось».
 
-**Где автоматическая проверка?** `./mvnw test` из корня: `RepairFlowTest`, `RepairSecurityTest`, `NotifySecurityTest`, `NotifyClientCredentialsInterceptorTest`, `ClinicKeycloakRealmTest` (Docker), unit-тесты `RequestIds`, репетиция миграции `RepairH2ToPostgresMigrationTest`. Полный OAuth UI — `docs/gateway-oauth-validation.md`.
+**Где автоматическая проверка?** `./mvnw test`, `./scripts/validate-observability.sh`; примеры: `GatewayRoutesTest`, `NotifyProtectionTest`, `OutboxIntegrationTest`, `ClinicOutboxInboxEndToEndIntegrationTest`, `ClinicKeycloakRealmTest`. Ручной OAuth — `docs/gateway-oauth-validation.md`. Карта работ 5/7–10 — [pka-adaptation.md](pka-adaptation.md).
 
-## Что в курсе устроено богаче
+## Отличия от книжного стенда LMS
 
-| Тема курса | В этом проекте |
+| Тема курса | Адаптация в клинике |
 | --- | --- |
-| PostgreSQL | Postgres в Docker; миграции V1–V3; старый H2 — архив + скрипт репетиции переноса |
-| Keycloak, OAuth, JWT | Authorization Code, JWT к repair/notify, client credentials к письмам |
-| Spring Cloud Gateway и Redis | Сервлетная дверь + `RepairGatewayController`; Redis для сессии |
-| Prometheus, Loki, Tempo, SLO 99,5%, exemplar, Alertmanager | Частично: compose lab9, дашборды 5xx и логи; полный контур работы 7 не закрыт |
-| Toxiproxy | Первый вызов уведомления спит 1500 мс |
-| Работы 8–10 (идемпотентность курса, outbox, bulkhead) | Есть зачатки (`Idempotency-Key`, retry notify); не полное соответствие уроку |
+| BFF `8088`, `TokenRelay=` | Реализовано (`gateway` WebFlux) |
+| SLO 99,5% / 500 ms, алерт, p95 | `infra/prometheus/alerts.yml`, дашборд `clinic-repair-read-slo` |
+| Retry + идемпотентность | Notify retry + `Idempotency-Key` на создание заявки |
+| CB / bulkhead / limiter | `NotifyProtection` на HTTP notify (не `degraded` на GET заявок) |
+| Transactional outbox → RabbitMQ → inbox/DLQ | V4 + `OutboxRelay` + `notify` audit |
+| Книжные `verify-*.ps1`, Toxiproxy, AsyncAPI books | Нет; свои JUnit и bash-проверки |
 
-Локальный запуск: `./infra-up.sh` и `./run.sh`, не одна команда без Docker.
+Локальный запуск: `init-local-env.sh` → `infra-up.sh` → (опционально) `obs-up.sh` → `run.sh`.

@@ -3,6 +3,11 @@ services:
     image: redis:7-alpine
     ports:
       - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
 
   postgres:
     image: postgres:16-alpine
@@ -11,7 +16,7 @@ services:
     environment:
       POSTGRES_DB: clinic
       POSTGRES_USER: clinic
-      POSTGRES_PASSWORD: ${CLINIC_DB_PASSWORD:-clinic}
+      POSTGRES_PASSWORD: ${CLINIC_DB_PASSWORD:?set CLINIC_DB_PASSWORD}
     volumes:
       - clinic-postgres-data:/var/lib/postgresql/data
     healthcheck:
@@ -25,22 +30,69 @@ services:
     command: start-dev --import-realm
     environment:
       KEYCLOAK_ADMIN: admin
-      KEYCLOAK_ADMIN_PASSWORD: admin
+      KEYCLOAK_ADMIN_PASSWORD: ${CLINIC_KEYCLOAK_ADMIN_PASSWORD:?set CLINIC_KEYCLOAK_ADMIN_PASSWORD}
     ports:
-      - "8083:8080"
+      - "8085:8080"
     volumes:
       - ./.run/clinic-realm.json:/opt/keycloak/data/import/clinic-realm.json:ro
+    healthcheck:
+      test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/8080 && echo -e 'GET /realms/clinic HTTP/1.0\\r\\n\\r\\n' >&3 && cat <&3 | grep -q '200'"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+
+  rabbitmq:
+    image: rabbitmq:3.13-management-alpine
+    tmpfs:
+      - /var/lib/rabbitmq:size=256m
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    environment:
+      RABBITMQ_DEFAULT_USER: ${CLINIC_RABBITMQ_USER:-clinic}
+      RABBITMQ_DEFAULT_PASS: ${CLINIC_RABBITMQ_PASSWORD:?set CLINIC_RABBITMQ_PASSWORD}
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
 
   prometheus:
     image: prom/prometheus:v2.55.0
     command:
       - --config.file=/etc/prometheus/prometheus.yml
+      - --web.enable-lifecycle
     ports:
       - "9090:9090"
     volumes:
       - ./infra/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./infra/prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
     extra_hosts:
       - "host.docker.internal:host-gateway"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:9090/-/ready"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    depends_on:
+      alertmanager:
+        condition: service_started
+
+  alertmanager:
+    image: prom/alertmanager:v0.27.0
+    command:
+      - --config.file=/etc/alertmanager/alertmanager.yml
+    ports:
+      - "9093:9093"
+    volumes:
+      - ./infra/alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:9093/-/healthy"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
 
   loki:
     image: grafana/loki:3.3.2
@@ -49,6 +101,11 @@ services:
       - "3100:3100"
     volumes:
       - ./infra/loki/loki.yaml:/etc/loki/loki.yaml:ro
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3100/ready"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
 
   tempo:
     image: grafana/tempo:2.7.2
@@ -58,6 +115,11 @@ services:
       - "4318:4318"
     volumes:
       - ./infra/tempo/tempo.yaml:/etc/tempo/tempo.yaml:ro
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3200/ready"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
 
   alloy:
     image: grafana/alloy:v1.7.5
@@ -70,7 +132,8 @@ services:
       - ./infra/alloy/config.alloy:/etc/alloy/config.alloy:ro
       - ./.run:/var/log/clinic:ro
     depends_on:
-      - loki
+      loki:
+        condition: service_healthy
 
   grafana:
     image: grafana/grafana-oss:11.2.0
@@ -78,15 +141,23 @@ services:
       - "3000:3000"
     environment:
       GF_SECURITY_ADMIN_USER: admin
-      GF_SECURITY_ADMIN_PASSWORD: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${CLINIC_GRAFANA_ADMIN_PASSWORD:?set CLINIC_GRAFANA_ADMIN_PASSWORD}
     volumes:
       - ./infra/grafana/provisioning/datasources:/etc/grafana/provisioning/datasources:ro
       - ./infra/grafana/provisioning/dashboards:/etc/grafana/provisioning/dashboards:ro
       - ./infra/grafana/dashboards:/var/lib/grafana/dashboards:ro
     depends_on:
-      - prometheus
-      - loki
-      - tempo
+      prometheus:
+        condition: service_healthy
+      loki:
+        condition: service_healthy
+      tempo:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/api/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
 
 volumes:
   clinic-postgres-data:

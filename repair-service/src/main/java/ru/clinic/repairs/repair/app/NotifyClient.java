@@ -1,5 +1,6 @@
 package ru.clinic.repairs.repair.app;
 
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.ResourceAccessException;
@@ -7,26 +8,36 @@ import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientResponseException;
 import ru.clinic.repairs.repair.config.RepairProperties;
 
+import java.time.Duration;
+import java.time.Instant;
+import java.time.format.DateTimeParseException;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 
 @Component
 public class NotifyClient {
 
     private final RestClient client;
-    private final RepairProperties properties;
-    private final RepairMetrics metrics;
     private final NotifyRetry retry;
+    private final NotifyProtection protection;
 
-    public NotifyClient(RestClient notifyRestClient, RepairProperties properties, RepairMetrics metrics) {
+    public NotifyClient(
+            RestClient notifyRestClient, RepairProperties properties, RepairMetrics metrics, NotifyProtection protection) {
         this.client = notifyRestClient;
-        this.properties = properties;
-        this.metrics = metrics;
-        this.retry = new NotifyRetry(properties.retryWait(), properties.retryBudget());
+        this.protection = protection;
+        this.retry = new NotifyRetry(
+                properties.retryWait(),
+                properties.retryMaxWait(),
+                properties.retryJitter(),
+                properties.retryBudget(),
+                properties.retryReserve(),
+                properties.attemptAllowance(),
+                metrics);
     }
 
     public NotifyOutcome send(UUID repairId, String equipment) {
-        return retry.run(() -> once(repairId, equipment));
+        return protection.execute(() -> retry.run(() -> once(repairId, equipment)));
     }
 
     private NotifyOutcome once(UUID repairId, String equipment) {
@@ -41,16 +52,35 @@ public class NotifyClient {
                             "text", "Согласована заявка: " + equipment))
                     .retrieve()
                     .toBodilessEntity();
-            metrics.notifyResult("success");
             return NotifyOutcome.ok();
         } catch (RestClientResponseException ex) {
-            metrics.notifyResult("failure");
             int code = ex.getStatusCode().value();
             boolean temporary = code == 429 || code == 502 || code == 503 || code == 504;
-            throw new NotifyCallException("ответ " + code, temporary);
+            Optional<Duration> retryAfter = code == 429 ? parseRetryAfter(ex) : Optional.empty();
+            throw new NotifyCallException("ответ " + code, temporary, retryAfter);
         } catch (ResourceAccessException ex) {
-            metrics.notifyResult("failure");
             throw new NotifyCallException("нет ответа сервиса уведомлений", true);
+        }
+    }
+
+    private static Optional<Duration> parseRetryAfter(RestClientResponseException ex) {
+        String header = ex.getResponseHeaders() == null
+                ? null
+                : ex.getResponseHeaders().getFirst(HttpHeaders.RETRY_AFTER);
+        if (header == null || header.isBlank()) {
+            return Optional.empty();
+        }
+        try {
+            long seconds = Long.parseLong(header.trim());
+            return Optional.of(Duration.ofSeconds(Math.max(0, seconds)));
+        } catch (NumberFormatException ignored) {
+            try {
+                Instant until = Instant.parse(header.trim());
+                Duration delta = Duration.between(Instant.now(), until);
+                return delta.isNegative() ? Optional.empty() : Optional.of(delta);
+            } catch (DateTimeParseException ignoredAgain) {
+                return Optional.empty();
+            }
         }
     }
 }

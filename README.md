@@ -2,46 +2,62 @@
 
 Учебный проект для курса «Проектирование корпоративных приложений». Код уже написан.
 
-**Пособие (одно чтение):** [docs/guide.md](docs/guide.md)
+**Пособие:** [docs/guide.md](docs/guide.md)
 
-**Краткий запуск в браузере:** [docs/instruction.html](docs/instruction.html)
+**Перенос работ ПКА 5, 7, 8, 9, 10 (факты из кода):** [docs/pka-adaptation.md](docs/pka-adaptation.md)
 
-**OAuth/BFF и проверка входа:** [docs/gateway-oauth-validation.md](docs/gateway-oauth-validation.md)
+**Краткий запуск:** [docs/instruction.html](docs/instruction.html)
 
-**Лаба 9 (Keycloak + Grafana):** [docs/lab9-keycloak-grafana.md](docs/lab9-keycloak-grafana.md)
+**OAuth/BFF:** [docs/gateway-oauth-validation.md](docs/gateway-oauth-validation.md)
+
+**Keycloak, Grafana, RabbitMQ:** [docs/lab9-keycloak-grafana.md](docs/lab9-keycloak-grafana.md)
+
+**Секреты, тома, H2-импорт, старый стенд:** [docs/local-secrets-and-volumes.md](docs/local-secrets-and-volumes.md)
 
 ## Запуск на своём компьютере
 
-Нужны: Java 21, Docker (Redis, Postgres, Keycloak), `redis-cli`, `curl`.
+Нужны: Java 21, Docker, `redis-cli`, `curl`.
 
-Postgres по умолчанию: хост `127.0.0.1:5432`, БД и пользователь `clinic`, пароль `clinic` (`repair-service/.../application.yml`, `docker-compose.lab9.yml`, скрипт импорта). Другой пароль — только через `export CLINIC_DB_PASSWORD=…` **до** `./infra-up.sh` и `./run.sh` (и импорта); том Postgres помнит пароль первой инициализации. Локальные demo-secret OAuth и пароль Postgres по умолчанию — `infra/dev-env.sh` (override через `CLINIC_*`); не коммитьте `.env` и боевые секреты. В yaml/realm лежат только учебные плейсхолдеры для стенда.
+Секреты **только из окружения** — в yaml нет учебных дефолтов паролей. Первый раз:
 
 ```bash
-export CLINIC_GATEWAY_CLIENT_SECRET=clinic-gateway-secret   # при необходимости
-export CLINIC_NOTIFY_CLIENT_SECRET=clinic-notify-secret
-
-./infra-up.sh          # Redis :6379, Postgres :5432, Keycloak :8083 (без удаления volumes)
-./run.sh               # три Spring Boot-процесса; H2 не импортирует автоматически
+./scripts/init-local-env.sh   # создаёт .env; повторный запуск откажется перезаписывать
 ```
 
-- UI: http://127.0.0.1:8080 — вход только через Keycloak; пароль вводится на форме Keycloak, не в API двери.
-- Остановка приложений: `./stop.sh`
-- Полный стек наблюдаемости (опционально): `docker compose -f docker-compose.lab9.yml up -d`, остановка вместе с `./stop.sh` — см. lab9.
+Дальше (из корня, с подхватом `.env` через `infra/dev-env.sh`):
+
+```bash
+./infra-up.sh       # Redis :6379, Postgres :5432, Keycloak :8085
+./infra/obs-up.sh   # RabbitMQ, Prometheus, Alertmanager, Loki, Tempo, Grafana (опционально, для работ 7–10)
+./run.sh            # gateway :8088, repair :8081, notify :8082
+```
+
+- UI: http://127.0.0.1:8088 — Keycloak на :8085; пароль `receptionist` смотрите локально: `grep '^CLINIC_DEMO_USER_PASSWORD=' .env` (не публиковать).
+- Остановка Java: `./stop.sh`
+- Уже есть старые тома или другой `.env` — [local-secrets-and-volumes.md](docs/local-secrets-and-volumes.md) и [infra/keycloak/REIMPORT.md](infra/keycloak/REIMPORT.md).
 
 ### Перенос старых заявок из H2 (вручную)
 
-Исходный H2 (`data/repair`, файл `data/repair.mv.db`) **только читается**, не удаляется. `./run.sh` **не** запускает импорт.
+Исходный H2 (`data/repair`, файл `data/repair.mv.db`) **только читается**, не удаляется. `./run.sh` импорт не запускает.
 
-1. **Репетиция** (безопасно): `./repair-service/scripts/import-h2-to-postgres.sh rehearse` — временный Postgres на `:55432`, БД `clinic_h2_migrate`; в конце `REHEARSAL_OK`; повторный прогон на том же throwaway-контейнере должен отказать.
-2. **Рабочая БД `clinic`** — только если в `repair_request` ещё **нет строк** (импорт **до** первого старта `repair-service`, иначе `DemoDataSeeder` заполнит Postgres и импорт откажет):
+1. **Репетиция:** `./repair-service/scripts/import-h2-to-postgres.sh rehearse`
+2. **В рабочую БД `clinic`** — только если `repair_request` ещё пуст (до первого старта `repair-service` / `DemoDataSeeder`):
 
 ```bash
 ./stop.sh
+source infra/dev-env.sh    # CLINIC_DB_PASSWORD = пароль живого тома Postgres
 ./infra-up.sh
 ./repair-service/scripts/import-h2-to-postgres.sh import --confirm-target=clinic
 ./run.sh
 ```
 
-`--confirm-target` обязан совпадать с `CLINIC_PG_DB` (default `clinic`). При ненулевом `repair_request` migrator выдаёт `refusing to overwrite` и не пишет данные. Подробнее: `docs/guide.md`, класс `RepairH2ToPostgresMigration`.
+Подробнее: [docs/guide.md](docs/guide.md), [docs/pka-adaptation.md](docs/pka-adaptation.md).
 
-Тесты: `./mvnw test` (часть тестов Keycloak требует Docker).
+### Проверка
+
+```bash
+./mvnw test
+./scripts/validate-observability.sh
+```
+
+Часть тестов требует Docker (Testcontainers, Keycloak, Postgres, RabbitMQ).

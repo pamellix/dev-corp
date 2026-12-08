@@ -14,7 +14,7 @@ import java.util.Map;
 @TestConfiguration
 public class RepairTestJwtDecoder {
 
-    public static final String ISSUER = "http://127.0.0.1:8083/realms/clinic";
+    public static final String ISSUER = "http://127.0.0.1:8085/realms/clinic";
     public static final String AUDIENCE = "repair-service";
 
     public static final String RECEPTIONIST = "jwt-receptionist";

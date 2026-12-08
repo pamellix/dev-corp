@@ -7,14 +7,14 @@ source "$ROOT/infra/dev-env.sh"
 "$ROOT/infra/keycloak/render-realm.sh"
 NAME=clinic-kc-verify-$$
 PORT=18083
-REDIR='http://127.0.0.1:8080/login/oauth2/code/keycloak'
+REDIR='http://127.0.0.1:8088/login/oauth2/code/keycloak'
 KC_BASE="http://127.0.0.1:${PORT}"
 cleanup() { docker rm -f "$NAME" >/dev/null 2>&1 || true; }
 trap cleanup EXIT
 
 docker rm -f "$NAME" >/dev/null 2>&1 || true
 docker run -d --name "$NAME" -p "${PORT}:8080" \
-  -e KEYCLOAK_ADMIN=admin -e KEYCLOAK_ADMIN_PASSWORD=admin \
+  -e KEYCLOAK_ADMIN=admin -e "KEYCLOAK_ADMIN_PASSWORD=${CLINIC_KEYCLOAK_ADMIN_PASSWORD}" \
   -v "$ROOT/.run/clinic-realm.json:/opt/keycloak/data/import/clinic-realm.json:ro" \
   quay.io/keycloak/keycloak:26.0 start-dev --import-realm >/dev/null
 
@@ -24,9 +24,10 @@ for _ in $(seq 1 90); do
 done
 
 python3 - "$KC_BASE" "$REDIR" <<'PY'
-import base64, json, re, sys, urllib.parse, subprocess, tempfile, os
+import base64, json, os, re, sys, urllib.parse, subprocess, tempfile
 
 base, redirect = sys.argv[1:3]
+demo = os.environ["CLINIC_DEMO_USER_PASSWORD"]
 tmp = tempfile.mkdtemp()
 cj = f"{tmp}/cj"
 
@@ -38,7 +39,7 @@ curl(["-o", f"{tmp}/login.html", f"{base}/realms/clinic/protocol/openid-connect/
 html = open(f"{tmp}/login.html").read()
 action = re.search(r'action="([^"]+)"', html).group(1).replace("&amp;", "&")
 out = subprocess.check_output(["curl", "-s", "-c", cj, "-b", cj, "-o", "/dev/null", "-w", "%{redirect_url}",
-    "-X", "POST", "-d", "username=receptionist&password=desk123", action], text=True)
+    "-X", "POST", "--data-urlencode", "username=receptionist", "--data-urlencode", f"password={demo}", action], text=True)
 assert redirect in out and "code=" in out, f"bad redirect: {out}"
 
 notify_secret = os.environ["CLINIC_NOTIFY_CLIENT_SECRET"]

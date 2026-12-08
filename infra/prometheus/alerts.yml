@@ -1,0 +1,39 @@
+groups:
+  - name: clinic-repair-read
+    rules:
+      - record: clinic:repair_read_requests:rate5m
+        expr: sum(rate(http_server_requests_seconds_count{job="repair-service",method="GET",uri=~"/api/repairs|/api/repairs/\\{id\\}",status=~"2..|5.."}[5m]))
+      - record: clinic:repair_read_errors:rate5m
+        expr: sum(rate(http_server_requests_seconds_count{job="repair-service",method="GET",uri=~"/api/repairs|/api/repairs/\\{id\\}",status=~"5.."}[5m])) or (0 * clinic:repair_read_requests:rate5m)
+      - record: clinic:repair_read_error_ratio:rate5m
+        expr: clinic:repair_read_errors:rate5m / clinic:repair_read_requests:rate5m
+      - record: clinic:repair_read_requests:increase5m
+        expr: sum(increase(http_server_requests_seconds_count{job="repair-service",method="GET",uri=~"/api/repairs|/api/repairs/\\{id\\}",status=~"2..|5.."}[5m]))
+      - record: clinic:repair_read_good_ratio:rate5m
+        expr: |
+          (
+            sum(rate(http_server_requests_seconds_bucket{job="repair-service",method="GET",uri=~"/api/repairs|/api/repairs/\\{id\\}",status="200",le="0.5"}[5m]))
+            or (0 * sum(rate(http_server_requests_seconds_count{job="repair-service",method="GET",uri=~"/api/repairs|/api/repairs/\\{id\\}",status=~"2..|5.."}[5m])))
+          )
+          / sum(rate(http_server_requests_seconds_count{job="repair-service",method="GET",uri=~"/api/repairs|/api/repairs/\\{id\\}",status=~"2..|5.."}[5m]))
+      - alert: ClinicRepairReadHighErrorRatio
+        expr: clinic:repair_read_error_ratio:rate5m > 0.2 and clinic:repair_read_requests:increase5m >= 10
+        for: 20s
+        labels:
+          job: repair-service
+          severity: warning
+          team: clinic
+        annotations:
+          summary: "Доля 5xx при чтении списка заявок выше 20 процентов"
+          description: "GET /api/repairs: окно 5 минут, не менее 10 подходящих запросов, выдержка 20 секунд."
+          dashboard_url: "http://127.0.0.1:3000/d/clinic-repair-read-slo"
+          runbook_url: "http://127.0.0.1:3000/d/clinic-repair-read-slo?viewPanel=4"
+      - alert: ClinicScrapeTargetDown
+        expr: up{job=~"gateway|repair-service|notify-service"} == 0
+        for: 30s
+        labels:
+          severity: warning
+          team: clinic
+        annotations:
+          summary: "Prometheus не получает метрики {{ $labels.job }}"
+          dashboard_url: "http://127.0.0.1:3000/d/clinic-repair-read-slo"

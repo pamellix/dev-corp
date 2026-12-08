@@ -7,28 +7,33 @@ spring:
   datasource:
     url: jdbc:postgresql://127.0.0.1:5432/clinic
     username: clinic
-    password: ${CLINIC_DB_PASSWORD:clinic}
+    password: ${CLINIC_DB_PASSWORD}
   jpa:
     open-in-view: false
     hibernate:
       ddl-auto: validate
   flyway:
     enabled: true
+  rabbitmq:
+    host: ${CLINIC_RABBITMQ_HOST:127.0.0.1}
+    port: ${CLINIC_RABBITMQ_PORT:5672}
+    username: ${CLINIC_RABBITMQ_USER:clinic}
+    password: ${CLINIC_RABBITMQ_PASSWORD}
   security:
     oauth2:
       resourceserver:
         jwt:
-          issuer-uri: http://127.0.0.1:8083/realms/clinic
+          issuer-uri: http://127.0.0.1:8085/realms/clinic
           audiences: repair-service
       client:
         provider:
           keycloak:
-            issuer-uri: http://127.0.0.1:8083/realms/clinic
+            issuer-uri: http://127.0.0.1:8085/realms/clinic
         registration:
           clinic-notify:
             provider: keycloak
             client-id: clinic-notify
-            client-secret: ${CLINIC_NOTIFY_CLIENT_SECRET:clinic-notify-secret}
+            client-secret: ${CLINIC_NOTIFY_CLIENT_SECRET}
             authorization-grant-type: client_credentials
             scope: openid
 
@@ -36,15 +41,33 @@ clinic:
   notify-url: http://127.0.0.1:8082
   connect-timeout: 400ms
   read-timeout: 800ms
-  retry-budget: 2500ms
+  retry-budget: 2600ms
   retry-wait: 120ms
+  retry-reserve: 100ms
+  retry-max-wait: 1s
+  retry-jitter: 0.5
   seed: true
   otlp-traces-endpoint: http://127.0.0.1:4318/v1/traces
+  resilience:
+    window-size: 10
+    minimum-calls: 5
+    failure-threshold-percent: 50
+    open-wait: 10s
+    half-open-calls: 2
+    max-concurrent-calls: 4
+    limit-for-period: 100
+    limit-refresh-period: 1s
 
 management:
   server:
     port: 9081
     address: 127.0.0.1
+  metrics:
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true
+      slo:
+        http.server.requests: 500ms
   endpoints:
     web:
       exposure:

@@ -18,6 +18,7 @@ import ru.clinic.repairs.repair.persistence.OpenEquipmentRepository;
 import ru.clinic.repairs.repair.persistence.RepairHistoryEntity;
 import ru.clinic.repairs.repair.persistence.RepairHistoryRepository;
 import ru.clinic.repairs.repair.persistence.RepairRequestEntity;
+import ru.clinic.repairs.repair.outbox.RepairOutboxEvents;
 import ru.clinic.repairs.repair.persistence.RepairRequestRepository;
 
 import java.time.Instant;
@@ -37,18 +38,21 @@ public class RepairTransactions {
     private final IdempotencyRepository idempotency;
     private final OpenEquipmentRepository openEquipment;
     private final EntityManager entityManager;
+    private final RepairOutboxEvents outbox;
 
     public RepairTransactions(
             RepairRequestRepository requests,
             RepairHistoryRepository history,
             IdempotencyRepository idempotency,
             OpenEquipmentRepository openEquipment,
-            EntityManager entityManager) {
+            EntityManager entityManager,
+            RepairOutboxEvents outbox) {
         this.requests = requests;
         this.history = history;
         this.idempotency = idempotency;
         this.openEquipment = openEquipment;
         this.entityManager = entityManager;
+        this.outbox = outbox;
     }
 
     @Transactional
@@ -97,6 +101,7 @@ public class RepairTransactions {
         mark.setFingerprint(fingerprint);
         mark.setRequestId(entity.getId());
         idempotency.save(mark);
+        outbox.repairCreated(entity, UUID.randomUUID(), now);
         return new Created(toResponse(entity, role), false);
     }
 
@@ -115,11 +120,15 @@ public class RepairTransactions {
             entity.setDecisionComment(comment.trim());
         }
         entity.setUpdatedAt(now);
+        if (to == RepairStatus.APPROVED) {
+            entity.setNotificationState("PENDING");
+        }
         requests.save(entity);
         history.save(historyLine(id, from, to, actor, comment == null ? null : comment.trim(), now));
         if (RepairWorkflow.terminal(to)) {
             openEquipment.deleteByRequestId(id);
         }
+        outbox.statusChanged(entity, from, actor, UUID.randomUUID(), now);
         return toResponse(entity, role);
     }
 

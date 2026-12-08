@@ -1,0 +1,80 @@
+rule_files:
+  - alerts.yml
+evaluation_interval: 5s
+tests:
+  - name: healthy-no-5xx-series
+    interval: 5s
+    input_series:
+      - series: 'http_server_requests_seconds_count{job="repair-service",method="GET",uri="/api/repairs",status="200"}'
+        values: '0+10x72'
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: ClinicRepairReadHighErrorRatio
+        exp_alerts: []
+    promql_expr_test:
+      - expr: clinic:repair_read_error_ratio:rate5m
+        eval_time: 2m
+        exp_samples:
+          - labels: '{__name__="clinic:repair_read_error_ratio:rate5m"}'
+            value: 0
+  - name: no-traffic
+    interval: 5s
+    input_series:
+      - series: 'http_server_requests_seconds_count{job="repair-service",method="GET",uri="/api/repairs",status="200"}'
+        values: '0+0x72'
+      - series: 'http_server_requests_seconds_count{job="repair-service",method="GET",uri="/api/repairs",status="503"}'
+        values: '0+0x72'
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: ClinicRepairReadHighErrorRatio
+        exp_alerts: []
+  - name: too-few-requests
+    interval: 5s
+    input_series:
+      - series: 'http_server_requests_seconds_count{job="repair-service",method="GET",uri="/api/repairs",status="503"}'
+        values: '0+0.1x72'
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: ClinicRepairReadHighErrorRatio
+        exp_alerts: []
+  - name: pending-firing-recovered
+    interval: 5s
+    input_series:
+      - series: 'http_server_requests_seconds_count{job="repair-service",method="GET",uri="/api/repairs",status="200"}'
+        values: '0+10x120'
+      - series: 'http_server_requests_seconds_count{job="repair-service",method="GET",uri="/api/repairs",status="503"}'
+        values: '0+0x12 0+10x48 0+0x60'
+    alert_rule_test:
+      - eval_time: 45s
+        alertname: ClinicRepairReadHighErrorRatio
+        exp_alerts: []
+      - eval_time: 2m30s
+        alertname: ClinicRepairReadHighErrorRatio
+        exp_alerts:
+          - exp_labels:
+              job: repair-service
+              severity: warning
+              team: clinic
+            exp_annotations:
+              summary: "Доля 5xx при чтении списка заявок выше 20 процентов"
+              description: "GET /api/repairs: окно 5 минут, не менее 10 подходящих запросов, выдержка 20 секунд."
+              dashboard_url: "http://127.0.0.1:3000/d/clinic-repair-read-slo"
+              runbook_url: "http://127.0.0.1:3000/d/clinic-repair-read-slo?viewPanel=4"
+      - eval_time: 10m
+        alertname: ClinicRepairReadHighErrorRatio
+        exp_alerts: []
+  - name: good-sli-by-id-and-le-half
+    interval: 5s
+    input_series:
+      - series: 'http_server_requests_seconds_count{job="repair-service",method="GET",uri="/api/repairs/{id}",status="200"}'
+        values: '0+8x36'
+      - series: 'http_server_requests_seconds_count{job="repair-service",method="GET",uri="/api/repairs/{id}",status="503"}'
+        values: '0+2x36'
+      - series: 'http_server_requests_seconds_bucket{job="repair-service",method="GET",uri="/api/repairs/{id}",status="200",le="0.5"}'
+        values: '0+6x36'
+    promql_expr_test:
+      - expr: clinic:repair_read_good_ratio:rate5m
+        eval_time: 2m
+        exp_samples:
+          - labels: '{__name__="clinic:repair_read_good_ratio:rate5m"}'
+            value: 0.6

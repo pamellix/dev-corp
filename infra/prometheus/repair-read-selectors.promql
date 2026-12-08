@@ -1,0 +1,6 @@
+# Spring MVC templates from RepairController (@RequestMapping /api/repairs):
+#   GET list -> uri="/api/repairs"
+#   GET one  -> uri="/api/repairs/{id}"
+# Repair management scrape: job="repair-service", target host.docker.internal:9081
+# SLO bucket le="0.5" matches management.metrics.distribution.slo http.server.requests: 500ms
+REPAIR_READ_URI='uri=~"/api/repairs|/api/repairs/\\{id\\}"'

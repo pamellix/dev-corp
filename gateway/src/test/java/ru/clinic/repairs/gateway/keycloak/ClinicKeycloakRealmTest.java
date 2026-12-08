@@ -28,20 +28,27 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 @Testcontainers(disabledWithoutDocker = true)
 class ClinicKeycloakRealmTest {
 
-    private static final String REDIRECT_URI = "http://127.0.0.1:8080/login/oauth2/code/keycloak";
+    private static final String REDIRECT_URI = "http://127.0.0.1:8088/login/oauth2/code/keycloak";
     private static final ObjectMapper JSON = new ObjectMapper();
 
     @BeforeAll
     static void renderRealm() throws Exception {
+        requiredEnv("CLINIC_GATEWAY_CLIENT_SECRET");
+        requiredEnv("CLINIC_NOTIFY_CLIENT_SECRET");
+        requiredEnv("CLINIC_DEMO_USER_PASSWORD");
         Path root = Path.of("..").toAbsolutePath().normalize();
-        Process process = new ProcessBuilder("bash", root.resolve("infra/keycloak/render-realm.sh").toString())
+        ProcessBuilder builder = new ProcessBuilder("bash", root.resolve("infra/keycloak/render-realm.sh").toString())
                 .directory(root.toFile())
-                .redirectErrorStream(true)
-                .start();
+                .redirectErrorStream(true);
+        builder.environment().put("CLINIC_GATEWAY_CLIENT_SECRET", requiredEnv("CLINIC_GATEWAY_CLIENT_SECRET"));
+        builder.environment().put("CLINIC_NOTIFY_CLIENT_SECRET", requiredEnv("CLINIC_NOTIFY_CLIENT_SECRET"));
+        builder.environment().put("CLINIC_DEMO_USER_PASSWORD", requiredEnv("CLINIC_DEMO_USER_PASSWORD"));
+        Process process = builder.start();
         if (!process.waitFor(30, TimeUnit.SECONDS) || process.exitValue() != 0) {
             throw new IllegalStateException("render-realm.sh failed");
         }
@@ -84,7 +91,7 @@ class ClinicKeycloakRealmTest {
         String body = form(
                 "grant_type", "client_credentials",
                 "client_id", "clinic-notify",
-                "client_secret", "clinic-notify-secret");
+                "client_secret", requiredEnv("CLINIC_NOTIFY_CLIENT_SECRET"));
         HttpResponse<String> response = httpClient().send(HttpRequest.newBuilder()
                 .uri(URI.create(base + "/realms/clinic/protocol/openid-connect/token"))
                 .header("Content-Type", "application/x-www-form-urlencoded")
@@ -106,7 +113,7 @@ class ClinicKeycloakRealmTest {
         String loginPage = step1.statusCode() == 200 ? step1.body() : fetchBody(client, step1);
 
         String action = formAction(loginPage);
-        String loginPost = form("username", "receptionist", "password", "desk123");
+        String loginPost = form("username", "receptionist", "password", requiredEnv("CLINIC_DEMO_USER_PASSWORD"));
         HttpResponse<String> step2 = client.send(HttpRequest.newBuilder()
                 .uri(URI.create(action))
                 .header("Content-Type", "application/x-www-form-urlencoded")
@@ -117,7 +124,7 @@ class ClinicKeycloakRealmTest {
         String tokenBody = form(
                 "grant_type", "authorization_code",
                 "client_id", "clinic-gateway",
-                "client_secret", "clinic-gateway-secret",
+                "client_secret", requiredEnv("CLINIC_GATEWAY_CLIENT_SECRET"),
                 "redirect_uri", REDIRECT_URI,
                 "code", code);
         HttpResponse<String> tokenResponse = client.send(HttpRequest.newBuilder()
@@ -214,6 +221,12 @@ class ClinicKeycloakRealmTest {
 
     private static String enc(String value) {
         return URLEncoder.encode(value, StandardCharsets.UTF_8);
+    }
+
+    private static String requiredEnv(String name) {
+        String value = System.getenv(name);
+        assumeTrue(value != null && !value.isBlank(), name + " not set");
+        return value;
     }
 
     private static HttpClient httpClient() {
